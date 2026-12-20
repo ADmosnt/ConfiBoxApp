@@ -73,7 +73,7 @@ test("C-180 · reinicio real de navegador sin red y actualización controlada", 
     };
     await page.goto(url + "#C-180");
     await expect(page.getByText(/Aplicación disponible sin red/)).toBeVisible();
-    await page.locator(".sync summary").click();
+    await page.locator(".sync > button").click();
     await expect(page.getByText(/Última descarga válida/)).toBeVisible();
     await shot("01-conexion");
     await context.setOffline(true);
@@ -105,18 +105,18 @@ test("C-180 · reinicio real de navegador sin red y actualización controlada", 
       for (let i = 0; i < 100; i++) (el as HTMLButtonElement).click();
     });
     await expect(row).toContainText("100 / 124", { timeout: 30000 });
-    await expect(page.locator(".sync summary")).toContainText("100 cambios");
+    await expect(page.locator(".sync > button")).toContainText("100 cambios");
     await row.getByRole("button", { name: "Reportar novedad" }).click();
     await row.getByLabel("Observaciones").fill("Evidencia sin red");
     await page
       .locator("dialog[open] input[type=file]")
       .setInputFiles("public/icon-192.png");
     await page.getByRole("button", { name: "Reportar", exact: true }).click();
-    await expect(page.locator(".sync summary")).toContainText(
+    await expect(page.locator(".sync > button")).toContainText(
       "101 cambios pendientes",
     );
     await page.evaluate(() => window.scrollTo(0, 0));
-    await page.locator(".sync summary").click();
+    await page.locator(".sync > button").click();
     await shot("03-pendientes");
     const saved = await snapshot(page);
     await context.close();
@@ -154,51 +154,57 @@ test("C-180 · reinicio real de navegador sin red y actualización controlada", 
       })
       .toBe(true);
     await page.goto(url + "#C-180");
-    await expect(page.locator(".sync summary")).toContainText(
+    await expect(page.locator(".sync > button")).toContainText(
       "101 cambios pendientes",
     );
     expect(await snapshot(page)).toEqual(saved);
     await expect(
       page.locator("section").nth(3).locator("aside img"),
     ).toHaveJSProperty("naturalWidth", 192);
-    await page.locator(".sync summary").click();
+    await page.locator(".sync > button").click();
     const simulate = async (mode: string) => {
+      if (!(await page.locator(".sync dialog").isVisible()))
+        await page.locator(".sync > button").click();
+      if (!(await page.getByLabel("Escenario simulado").isVisible()))
+        await page.getByText("Desarrollo · Simulador").click();
       await page.getByLabel("Escenario simulado").selectOption(mode);
       await page.getByText("Sincronizar con simulador").click();
     };
     await simulate("Error temporal");
-    await expect(page.locator(".sync summary")).toContainText("Error");
+    await expect(page.locator(".sync > button")).toContainText("Error");
     await shot("05-error");
     await simulate("Desordenadas");
-    await expect(page.locator(".sync summary")).toContainText("Sincronizado");
+    await expect(page.locator(".sync > button")).toContainText("Sincronizado");
     await shot("06-sincronizado");
+    await page.getByText("Cerrar panel").click();
     await page.locator("section").first().getByLabel("Sumar").click();
-    await expect(page.locator(".sync summary")).toContainText(
+    await expect(page.locator(".sync > button")).toContainText(
       "1 cambio pendiente",
     );
     await simulate("Duplicadas");
-    await expect(page.locator(".sync summary")).toContainText("Sincronizado");
+    await expect(page.locator(".sync > button")).toContainText("Sincronizado");
     const [, history, receipts] = JSON.parse(await snapshot(page));
     expect(history).toHaveLength(102);
     expect(receipts).toHaveLength(102);
+    await page.getByText("Cerrar panel").click();
     await page.locator("section").first().getByLabel("Sumar").click();
-    await expect(page.locator(".sync summary")).toContainText(
+    await expect(page.locator(".sync > button")).toContainText(
       "1 cambio pendiente",
     );
     await simulate("Latencia alta");
-    await expect(page.locator(".sync summary")).toContainText("Sincronizando");
+    await expect(page.locator(".sync > button")).toContainText("Sincronizando");
     await shot("07-sincronizando");
-    await expect(page.locator(".sync summary")).toContainText("Sincronizado");
+    await expect(page.locator(".sync > button")).toContainText("Sincronizado");
+    await page.getByText("Cerrar panel").click();
     await page.locator("section").first().getByLabel("Sumar").click();
-    await expect(page.locator(".sync summary")).toContainText(
+    await expect(page.locator(".sync > button")).toContainText(
       "1 cambio pendiente",
     );
     await simulate("Conflicto");
-    await expect(page.locator(".sync summary")).toContainText("Conflicto");
+    await expect(page.locator(".sync > button")).toContainText("Conflicto");
     await shot("08-conflicto");
   } finally {
     server.close();
     await context.close();
   }
 });
-

@@ -1,5 +1,5 @@
-import { group } from "./domain";
-import type { Load, Line } from "./domain";
+import { group } from "./domain.ts";
+import type { Load, Line } from "./domain.ts";
 function line(
   id: string,
   product: string,

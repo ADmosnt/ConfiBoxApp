@@ -6,9 +6,17 @@ import {
   type Group,
   type Load,
 } from "./domain";
+export const shared =
+  typeof document !== "undefined" &&
+  !!document.querySelector("meta[name=shared]");
 export type Snapshot = {
   id: string;
   groups: Group[];
+  heads?: Record<string, string>;
+  remote?: number;
+  confirmed?: Group[];
+  sourceChanged?: boolean;
+  lastSync?: number;
   seq: number;
   updated: number;
   undo?: { key: string; previous: number | null };
@@ -25,13 +33,17 @@ export type Operation = {
   kind: "count" | "report" | "undo";
   status: "pending" | "acked" | "conflict" | "error";
   loadId: string;
+  intent?: "increment" | "decrement" | "set" | "complete" | "undo" | "report";
+  parent?: string;
+  sourceVersion?: number;
+  error?: string;
   revision: number;
   reportRef?: string;
   ack?: number;
   at: number;
 };
 export const scope = {
-  warehouse: "demo",
+  warehouse: shared ? "shared3" : "demo",
   actor: "operario-demo",
 };
 export const db = new Dexie("confiApp-local-v1");
@@ -62,7 +74,8 @@ db.version(2)
       });
   });
 export const downloads: Table<Download, string> = db.table("downloads");
-const meta: Table<{ key: string; value: string }, string> = db.table("meta");
+export const meta: Table<{ key: string; value: string }, string> =
+  db.table("meta");
 export const receipts: Table<Receipt, string> = db.table("receipts");
 export const loads: Table<Snapshot, string> = db.table("loads");
 export const operations: Table<Operation, string> = db.table("operations");
@@ -89,11 +102,21 @@ export function openLoad(l: Load, available = true) {
     await loads.add({ id, groups, seq: 0, updated: Date.now() });
   });
 }
-export function save(l: Load, key: string, a: Action, expectedSeq: number) {
+export function save(
+  l: Load,
+  key: string,
+  a: Action,
+  expectedSeq: number,
+  expectedRemote?: number,
+) {
   return db.transaction("rw", loads, operations, meta, async () => {
     const id = identity(l),
       state = await loads.get(id);
-    if (!state || state.seq !== expectedSeq)
+    if (
+      !state ||
+      state.seq !== expectedSeq ||
+      (shared && state.remote !== expectedRemote)
+    )
       throw Error("La carga cambió. Recarga y verifica el conteo.");
     const previous = state.groups.find((x) => x.key === key)?.count ?? null;
     if (a === "undo" && state.undo?.key !== key)
@@ -105,18 +128,38 @@ export function save(l: Load, key: string, a: Action, expectedSeq: number) {
     );
     if (a === "undo") g.count = state.undo!.previous;
     state.undo = a === "undo" || g.report ? undefined : { key, previous };
+    const device = (await meta.get("device"))!.value;
+    const operationId = crypto.randomUUID();
+    const parent = state.heads?.[g.product] ?? "root";
+    if (shared) {
+      state.heads ??= {};
+      state.heads[g.product] = operationId;
+    }
     state.seq++;
     state.updated = Date.now();
     await loads.put(state);
     await operations.add({
-      operationId: crypto.randomUUID(),
+      operationId,
+      parent,
+      sourceVersion: l.revision,
+      intent: g.report
+        ? "report"
+        : a === 1
+          ? "increment"
+          : a === -1
+            ? "decrement"
+            : a === "complete"
+              ? "complete"
+              : a === "undo"
+                ? "undo"
+                : "set",
       id,
       seq: state.seq,
       baseRevision: l.revision,
-      actor: scope.actor,
-      device: (await meta.get("device"))!.value,
+      actor: shared ? "Demo " + device.slice(0, 6) : scope.actor,
+      device,
       loadId: l.id,
-      revision: l.revision + state.seq - 1,
+      revision: shared ? (state.remote ?? 0) : l.revision + state.seq - 1,
       reportRef: g.report ? key : undefined,
       key,
       count: g.count,

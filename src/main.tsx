@@ -1,3 +1,6 @@
+import { exchange, startShared } from "./shared";
+import { shared } from "./store";
+import { liveQuery } from "dexie";
 import { Simulator } from "./sync";
 import { Status, register } from "./offline";
 import "@fontsource-variable/inter/index.css";
@@ -65,10 +68,28 @@ function Dispatch({
     [error, fail] = useState(""),
     [query, search] = useState(saved?.query ?? ""),
     [pending, busy] = useState(0);
+  const remote = useRef<number | undefined>(undefined);
   const queue = useRef(Promise.resolve()),
     seq = useRef(0);
   useEffect(() => {
     navigator.storage?.persist?.().catch(() => false);
+    if (shared) {
+      const sub = liveQuery(() => loads.get(identity(load))).subscribe((s) => {
+        if (s && seq.current >= 0) {
+          remote.current = s.remote;
+          seq.current = s.seq;
+          set(s);
+          fail("");
+        }
+      });
+      loads
+        .get(identity(load))
+        .then(async (s) => {
+          if (!s) await exchange(load);
+        })
+        .catch(() => fail("Carga no descargada"));
+      return () => sub.unsubscribe();
+    }
     new Simulator("Normal", () => navigator.onLine)
       .probe()
       .then((available) => openLoad(load, available))
@@ -98,7 +119,7 @@ function Dispatch({
       queue.current = queue.current
         .then(async () => {
           if (seq.current < 0) return;
-          const next = await save(load, g.key, a, seq.current);
+          const next = await save(load, g.key, a, seq.current, remote.current);
           seq.current = next.seq;
           set(next);
         })
@@ -304,6 +325,7 @@ function Dispatch({
           {...{ g, change, load }}
           pending={Number(pending > 0)}
           compact={compact}
+          head={state.heads?.[g.product]}
           related={byProduct.get(g.product)!}
         />
       ))}
@@ -349,4 +371,5 @@ function App() {
 }
 createRoot(document.getElementById("root")!).render(<App />);
 
+if (shared) startShared();
 register();

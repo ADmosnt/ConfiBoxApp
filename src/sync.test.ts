@@ -95,16 +95,14 @@ it("migra v1 sin perder la clave, el estado de deshacer ni la foto", async () =>
   const old = new Dexie(db.name);
   old.version(1).stores({ loads: "id", operations: "operationId,&[id+seq]" });
   await old.table("loads").add(state);
-  await old
-    .table("operations")
-    .bulkAdd(
-      items.map((o) => ({
-        ...o,
-        revision: undefined,
-        loadId: undefined,
-        reportRef: undefined,
-      })),
-    );
+  await old.table("operations").bulkAdd(
+    items.map((o) => ({
+      ...o,
+      revision: undefined,
+      loadId: undefined,
+      reportRef: undefined,
+    })),
+  );
   old.close();
   await db.open();
   await openLoad(load, false);

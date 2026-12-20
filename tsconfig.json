@@ -1,11 +1,13 @@
 {
   "compilerOptions": {
     "strict": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "playwright.config.ts"]
+  "include": ["server", "src", "tests", "playwright.config.ts"]
 }

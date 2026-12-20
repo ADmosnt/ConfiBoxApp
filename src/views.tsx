@@ -1,3 +1,5 @@
+import { shared } from "./store";
+import { liveQuery } from "dexie";
 import { CacheNotice, ReportStatus } from "./offline";
 import { memo, useState, useEffect, useRef } from "react";
 import {
@@ -133,10 +135,10 @@ function Dashboard({ home, go }: { home: boolean; go: (r: string) => void }) {
   const [states, set] = useState<(Snapshot | undefined)[]>(),
     [error, fail] = useState(false);
   useEffect(() => {
-    loads
-      .bulkGet(catalog.map((l) => identity(l)))
-      .then(set)
-      .catch(() => fail(true));
+    const sub = liveQuery(() =>
+      loads.bulkGet(catalog.map((l) => identity(l))),
+    ).subscribe({ next: set, error: () => fail(true) });
+    return () => sub.unsubscribe();
   }, []);
   return (
     <>
@@ -171,7 +173,13 @@ function Dashboard({ home, go }: { home: boolean; go: (r: string) => void }) {
           <button className="load" key={l.id} onClick={() => go(l.id)}>
             <span className="row">
               <b>{l.id}</b>
-              <span className="badge">En preparación</span>
+              <span className="badge">
+                {shared
+                  ? states?.[i]
+                    ? "Disponible sin red"
+                    : "Sin descargar"
+                  : "En preparación"}
+              </span>
             </span>
             <span className="flex">
               <MapPin />
@@ -199,6 +207,7 @@ function Dashboard({ home, go }: { home: boolean; go: (r: string) => void }) {
 }
 function ProductCard({
   compact,
+  head,
   g,
   related,
   pending,
@@ -206,6 +215,7 @@ function ProductCard({
   load,
 }: {
   compact: boolean;
+  head?: string;
   g: Group;
   related: Group[];
   pending: number;
@@ -225,6 +235,14 @@ function ProductCard({
         : ClipboardList;
   const [preview, set] = useState<File>(),
     [error, fail] = useState("");
+  const opened = useRef<string | undefined>(undefined);
+  function current() {
+    if (!shared || opened.current === head) return true;
+    alert(
+      "Otro conteo cambió este producto. Cierra el panel y revisa la cantidad antes de continuar.",
+    );
+    return false;
+  }
   const editor = useRef<HTMLDialogElement>(null);
   const [draft, write] = useState("");
   const valid = /^[0-9]+$/.test(draft) && Number(draft) <= g.expected;
@@ -294,6 +312,7 @@ function ProductCard({
           disabled={locked || !!pending}
           onClick={() => {
             write(g.count === null ? "" : String(n));
+            opened.current = head;
             editor.current?.showModal();
             editor.current?.querySelector("input")?.select();
           }}
@@ -371,7 +390,10 @@ function ProductCard({
             className="wide amber report"
             title="Reportar novedad"
             disabled={full || !!pending}
-            onClick={() => dialog.current?.showModal()}
+            onClick={() => {
+              opened.current = head;
+              dialog.current?.showModal();
+            }}
           >
             <TriangleAlert />
             <span className={compact ? "sr" : ""}>Reportar novedad</span>
@@ -382,7 +404,7 @@ function ProductCard({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (!valid || pending) return;
+            if (!current() || !valid || pending) return;
             if (Number(draft) !== g.count) change(g, { value: Number(draft) });
             editor.current?.close();
           }}
@@ -437,7 +459,7 @@ function ProductCard({
               className="solid wide"
               onClick={() => {
                 dialog.current?.close();
-                change(g, "zero");
+                if (current()) change(g, "zero");
               }}
             >
               Registrar cero
@@ -447,6 +469,7 @@ function ProductCard({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (!current()) return;
               const data = new FormData(e.currentTarget);
               submit({
                 reason: data.get("reason") as Report["reason"],
@@ -535,6 +558,7 @@ function Photo({ blob }: { blob: Blob }) {
 export const Product = memo(
   ProductCard,
   (a, b) =>
+    a.head === b.head &&
     a.load === b.load &&
     a.change === b.change &&
     a.compact === b.compact &&

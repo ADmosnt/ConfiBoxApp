@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
-import { useEffect, useState } from "react";
+import { useRef, useEffect, useState } from "react";
 import { liveQuery } from "dexie";
 import { Cloud, RefreshCw } from "lucide-react";
-import { downloads, identity } from "./store";
+import { assignment, exchange, status } from "./shared";
+import { shared, loads, downloads, identity } from "./store";
 import type { Load } from "./domain";
 import { modes, Simulator, synchronize, historyFor, type Mode } from "./sync";
 export function register() {
@@ -45,10 +46,30 @@ export function CacheNotice() {
       window.removeEventListener("cache-error", failed);
     };
   }, []);
-  return msg ? <p>{msg}</p> : null;
+  return msg &&
+    (!shared ||
+      !location.hash ||
+      msg.startsWith("Actualización") ||
+      msg.startsWith("No ")) ? (
+    <p>{msg}</p>
+  ) : null;
 }
 export function Status({ load, seq }: { load: Load; seq: number }) {
   const id = identity(load);
+  const panel = useRef<HTMLDialogElement>(null);
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const update = () => refresh((n) => n + 1);
+    window.addEventListener("shared-status", update);
+    return () => window.removeEventListener("shared-status", update);
+  }, []);
+  const server = status.get(id);
+  const [extra, update] = useState({
+    last: 0,
+    details: "",
+    products: [] as string[],
+  });
+
   const [mode, choose] = useState<Mode>("Normal"),
     [reachable, set] = useState(false),
     [busy, start] = useState(false),
@@ -80,34 +101,58 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
   useEffect(() => {
     const sub = liveQuery(async () => {
       const items = await historyFor(id);
+      const state = await loads.get(id);
+      const conflict = items.find((x) => x.status === "conflict");
+      const target = state?.groups.find((g) => g.key === conflict?.key);
+      const confirmed = state?.confirmed?.find((g) => g.key === conflict?.key);
+      update({
+        last: state?.lastSync ?? 0,
+        products: [...new Set(state?.groups.map((g) => g.product))],
+        details: state?.sourceChanged
+          ? "Cambió la versión de origen. Se conservan ambas copias."
+          : conflict
+            ? conflict.error +
+              " · " +
+              target?.name +
+              " · Local " +
+              (target?.count ?? "—") +
+              " · Servidor " +
+              (confirmed?.count ?? "—")
+            : "",
+      });
       return {
         count: items.filter((o) => o.status !== "acked").length,
         error: items.some((o) => o.status === "error"),
-        conflict: items.some((o) => o.status === "conflict"),
+        conflict:
+          !!state?.sourceChanged || items.some((o) => o.status === "conflict"),
         date: (await downloads.get(id))?.downloaded ?? 0,
         seq: items.at(-1)?.seq ?? 0,
       };
     }).subscribe({ next: show, error: () => fail(true) });
     return () => sub.unsubscribe();
   }, [id]);
-  const label = busy
-    ? "Sincronizando…"
-    : info.conflict
-      ? "Conflicto pendiente de resolución"
-      : failure || info.error
-        ? "Error de sincronización"
-        : info.count
-          ? info.count === 1
-            ? "1 cambio pendiente"
-            : info.count + " cambios pendientes"
-          : info.seq !== seq
-            ? "Verificando historial"
-            : seq
-              ? "Sincronizado con el backend simulado"
-              : "Sin pendientes";
+  const label =
+    busy || server?.busy
+      ? "Sincronizando…"
+      : info.conflict
+        ? "Conflicto pendiente de resolución"
+        : failure || info.error || (server?.problem && navigator.onLine)
+          ? "Error de sincronización"
+          : info.count
+            ? info.count === 1
+              ? "1 cambio pendiente"
+              : info.count + " cambios pendientes"
+            : info.seq !== seq
+              ? "Verificando historial"
+              : seq
+                ? shared
+                  ? "Sincronizado · Desarrollo"
+                  : "Sincronizado con el backend simulado"
+                : "Sin pendientes";
   return (
-    <details className="sync">
-      <summary
+    <div className="sync">
+      <button
+        onClick={() => panel.current?.showModal()}
         className={
           failure || info.error || info.conflict
             ? "danger"
@@ -118,53 +163,129 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
       >
         <Cloud />
         {label}
-      </summary>
-      <small>
-        {info.date
-          ? "Última descarga válida · " +
-            new Date(info.date).toLocaleString("es")
-          : "Sin fecha de descarga registrada"}
-      </small>
-      <p>Simulador local · {reachable ? "Disponible" : "Sin conexión"}</p>
-      <label>
-        Escenario simulado
-        <select
-          disabled={busy}
-          value={mode}
-          onChange={(e) => choose(e.target.value as Mode)}
-        >
-          {modes.map((m) => (
-            <option key={m}>{m}</option>
-          ))}
-        </select>
-      </label>
-      <button
-        className="wide solid"
-        disabled={
-          !reachable || busy || !info.count || info.conflict || seq !== info.seq
-        }
-        onClick={async () => {
-          start(true);
-          fail(false);
-          try {
-            await synchronize(id, new Simulator(mode, () => navigator.onLine));
-          } catch {
-            fail(true);
-          } finally {
-            start(false);
-          }
-        }}
-      >
-        <RefreshCw />
-        Sincronizar con simulador
       </button>
-      {info.conflict && (
-        <p>Requiere revisión manual. El conteo local se conserva.</p>
+      {shared && !!server?.people.length && (
+        <small>
+          {server.people
+            .map((p) => p.actor + (p.product ? " · " + p.product : ""))
+            .join(", ")}
+        </small>
       )}
-      {info.seq > seq && (
-        <p>Otra pestaña modificó la carga. Recarga para revisar.</p>
-      )}
-    </details>
+      <dialog ref={panel} aria-label="Sincronización">
+        <div className="row">
+          <h2>Sincronización</h2>
+          <button onClick={() => panel.current?.close()}>Cerrar panel</button>
+        </div>
+        <p>
+          {navigator.onLine ? "Con red" : "Sin red"} ·{" "}
+          {shared
+            ? "Servidor de desarrollo " +
+              (server?.problem
+                ? "no disponible"
+                : server?.actor
+                  ? "disponible"
+                  : "en consulta")
+            : "Simulador local"}
+        </p>
+        <b>{label}</b>
+        <p>Pendientes · {info.count}</p>
+        <small>
+          Último acuse ·{" "}
+          {extra.last
+            ? new Date(extra.last).toLocaleString("es")
+            : "Sin confirmar"}
+        </small>
+        <small>
+          {info.date
+            ? "Última descarga válida · " +
+              new Date(info.date).toLocaleString("es")
+            : "Sin fecha de descarga registrada"}
+        </small>
+        {shared ? (
+          <>
+            <p className="danger">{extra.details || server?.problem}</p>
+            <button
+              className="wide solid"
+              disabled={server?.busy}
+              onClick={() => exchange(load).catch(() => {})}
+            >
+              <RefreshCw />
+              Sincronizar ahora
+            </button>
+            <label>
+              Colaboración experimental · {server?.actor}
+              <select
+                aria-label="Asignación voluntaria"
+                value={assignment.get(id) ?? ""}
+                onChange={(e) => {
+                  assignment.set(id, e.target.value);
+                  exchange(load).catch(() => {});
+                }}
+              >
+                <option value="">Sin asignación</option>
+                {extra.products.map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+            </label>
+            <small>
+              Asignación voluntaria, sin exclusividad. No implica que dos
+              aportes sean distintos.
+            </small>
+          </>
+        ) : (
+          <details>
+            <summary>Desarrollo · Simulador</summary>
+            <p>Simulador local · {reachable ? "Disponible" : "Sin conexión"}</p>
+            <label>
+              Escenario simulado
+              <select
+                disabled={busy}
+                value={mode}
+                onChange={(e) => choose(e.target.value as Mode)}
+              >
+                {modes.map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="wide solid"
+              disabled={
+                !reachable ||
+                busy ||
+                !info.count ||
+                info.conflict ||
+                seq !== info.seq
+              }
+              onClick={async () => {
+                start(true);
+                fail(false);
+                try {
+                  await synchronize(
+                    id,
+                    new Simulator(mode, () => navigator.onLine),
+                  );
+                } catch {
+                  fail(true);
+                } finally {
+                  start(false);
+                }
+              }}
+            >
+              <RefreshCw />
+              Sincronizar con simulador
+            </button>
+          </details>
+        )}
+        {info.conflict && (
+          <p>Requiere revisión manual. El conteo local se conserva.</p>
+        )}
+        {info.seq > seq && (
+          <p>Otra pestaña modificó la carga. Recarga para revisar.</p>
+        )}
+      </dialog>
+    </div>
   );
 }
 
@@ -187,9 +308,13 @@ export function ReportStatus({
     ).subscribe((status) =>
       show(
         !status
-          ? "Reporte de ejemplo"
+          ? shared
+            ? "Reporte compartido"
+            : "Reporte de ejemplo"
           : status === "acked"
-            ? "Reporte sincronizado · Simulador"
+            ? shared
+              ? "Reporte sincronizado · Desarrollo"
+              : "Reporte sincronizado · Simulador"
             : "Reporte pendiente",
       ),
     );

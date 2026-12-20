@@ -660,3 +660,25 @@ section:has(dialog[open]) {
 .danger {
   color: var(--red);
 }
+.sync > button {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+.sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.sync > small {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.sync dialog {
+  width: min(100%, 480px);
+}
+.sync dialog button {
+  padding-inline: 12px;
+}
