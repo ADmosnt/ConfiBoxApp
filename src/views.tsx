@@ -1,3 +1,4 @@
+import { networkLabel } from "./metrics";
 import { shared } from "./store";
 import { liveQuery } from "dexie";
 import { CacheNotice, ReportStatus } from "./offline";
@@ -90,7 +91,7 @@ export function Shell({
         </div>
         <small className={"flex " + (online ? "green" : "amber")}>
           {online ? <Wifi /> : <WifiOff />}
-          {online ? "Con red" : "Sin red"}
+          {networkLabel()}
         </small>
       </header>
       <CacheNotice />
@@ -208,6 +209,7 @@ function Dashboard({ home, go }: { home: boolean; go: (r: string) => void }) {
 function ProductCard({
   compact,
   head,
+  review,
   g,
   related,
   pending,
@@ -216,6 +218,7 @@ function ProductCard({
 }: {
   compact: boolean;
   head?: string;
+  review: boolean;
   g: Group;
   related: Group[];
   pending: number;
@@ -269,13 +272,19 @@ function ProductCard({
           <h2>{g.name}</h2>
           <span className="badge">
             <Icon />
-            {locked
-              ? "Bloqueado"
-              : full
-                ? "Completo"
-                : g.count === null
-                  ? "Sin contar"
-                  : "Parcial"}
+            {review ? (
+              <strong className="danger">
+                Requiere revisión{locked ? " · Bloqueado" : ""}
+              </strong>
+            ) : locked ? (
+              "Bloqueado"
+            ) : full ? (
+              "Completo"
+            ) : g.count === null ? (
+              "Sin contar"
+            ) : (
+              "Parcial"
+            )}
           </span>
         </div>
         <small>
@@ -558,6 +567,7 @@ function Photo({ blob }: { blob: Blob }) {
 export const Product = memo(
   ProductCard,
   (a, b) =>
+    a.review === b.review &&
     a.head === b.head &&
     a.load === b.load &&
     a.change === b.change &&

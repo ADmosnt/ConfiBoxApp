@@ -1,3 +1,11 @@
+import { setup } from "./lan.ts";
+import { createServer as https } from "node:https";
+import type { RequestListener } from "node:http";
+const lan = process.argv.includes("--lan") ? setup() : null;
+if (lan && process.argv.includes("--check-local")) {
+  lan.ip = "127.0.0.1";
+  lan.allowed.addAddress(lan.ip);
+}
 import { DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
@@ -5,13 +13,16 @@ import { extname } from "node:path";
 import { apply, initialGroups, type Load, type Group } from "../src/domain.ts";
 import { listLoads } from "../src/mock.ts";
 
-const sql = new DatabaseSync(process.env.DB_FILE || "development.sqlite");
+const sql = new DatabaseSync(
+  process.env.DB_FILE || (lan ? "lan.sqlite" : "development.sqlite"),
+);
 sql.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS sources(id TEXT,version INTEGER,body TEXT,PRIMARY KEY(id,version));
 CREATE TABLE IF NOT EXISTS state(id TEXT PRIMARY KEY,body TEXT);
 CREATE TABLE IF NOT EXISTS events(uuid TEXT PRIMARY KEY,request TEXT,receipt TEXT,previous INTEGER);
 CREATE TABLE IF NOT EXISTS people(device TEXT,load TEXT,actor TEXT,product TEXT,seen INTEGER,PRIMARY KEY(device,load));`);
 type State = {
+  lastChange?: { at: number; device: string };
   source: Load;
   groups: Group[];
   heads: Record<string, string>;
@@ -138,6 +149,7 @@ function execute(s: State, o: Command) {
     }
     s.heads[g.product] = o.operationId;
     s.revision++;
+    s.lastChange = { at: Date.now(), device: o.device };
   } catch (e) {
     error = (e as Error).message;
   }
@@ -163,6 +175,7 @@ function exchange(body: {
   device: string;
   actor: string;
   product: string;
+  alias?: string;
   active: boolean;
   ops: Command[];
 }) {
@@ -174,7 +187,13 @@ function exchange(body: {
     if (body.active)
       sql
         .prepare("INSERT OR REPLACE INTO people VALUES(?,?,?,?,?)")
-        .run(body.device, body.loadId, body.actor, body.product, Date.now());
+        .run(
+          body.device,
+          body.loadId,
+          body.alias?.trim().slice(0, 24) || body.actor,
+          body.product,
+          Date.now(),
+        );
     const receipts = body.ops.map((o) => {
       if (o.actor !== body.actor || o.device !== body.device)
         throw Error("Dispositivo incorrecto");
@@ -185,7 +204,13 @@ function exchange(body: {
       .prepare("SELECT actor,product FROM people WHERE load=? AND seen>?")
       .all(body.loadId, Date.now() - 20000);
     sql.exec("COMMIT");
-    return { ...s, source: currentSource(s), receipts, people };
+    return {
+      ...s,
+      source: currentSource(s),
+      receipts,
+      people,
+      serverTime: Date.now(),
+    };
   } catch (e) {
     sql.exec("ROLLBACK");
     throw e;
@@ -199,8 +224,26 @@ const types: Record<string, string> = {
   ".woff2": "font/woff2",
   ".webmanifest": "application/manifest+json",
 };
-const server = createServer(async (req, res) => {
+const handler: RequestListener = async (req, res) => {
+  if (
+    lan &&
+    (!lan.allowed.check(req.socket.remoteAddress ?? "") ||
+      req.headers.host !== lan.ip + ":4180")
+  ) {
+    res.writeHead(403);
+    res.end();
+    return;
+  }
   try {
+    if (
+      lan &&
+      process.env.LAN_DRILL === "pause" &&
+      req.url === "/dev/exchange"
+    ) {
+      res.writeHead(503, { "Cache-Control": "no-store" });
+      res.end("Prueba de interrupción");
+      return;
+    }
     if (
       req.url === "/dev/exchange" &&
       req.method === "POST" &&
@@ -235,7 +278,11 @@ const server = createServer(async (req, res) => {
       res.end();
       return;
     }
-    const file = readFileSync("dist/" + name);
+    let file = readFileSync("dist/" + name);
+    if (lan && process.env.LAN_DRILL === "pause" && name === "sw.js")
+      file = Buffer.from(
+        file.toString().replace("confiApp-shell-", "confiApp-shell-drill-"),
+      );
     res.writeHead(200, {
       "Content-Type": types[extname(name)],
       "Cache-Control": "no-cache",
@@ -254,7 +301,12 @@ const server = createServer(async (req, res) => {
     res.writeHead(400);
     res.end("Solicitud de desarrollo inválida");
   }
-});
-server.listen(Number(process.env.PORT || 4180), "127.0.0.1", () =>
-  console.log("confiApp compartida", server.address()),
+};
+const server = lan
+  ? https({ key: lan.key, cert: lan.cert }, handler)
+  : createServer(handler);
+server.listen(
+  lan ? 4180 : Number(process.env.PORT || 4180),
+  lan?.ip ?? "127.0.0.1",
+  () => console.log("confiApp compartida", server.address()),
 );

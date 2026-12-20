@@ -1,4 +1,8 @@
 /// <reference types="vite/client" />
+import { networkLabel } from "./metrics";
+
+import { Diagnostics } from "./diagnostics";
+
 import { useRef, useEffect, useState } from "react";
 import { liveQuery } from "dexie";
 import { Cloud, RefreshCw } from "lucide-react";
@@ -76,6 +80,7 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
     [failure, fail] = useState(false);
   const [info, show] = useState({
     count: 0,
+    conflicts: 0,
     error: false,
     conflict: false,
     date: 0,
@@ -121,6 +126,9 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
             : "",
       });
       return {
+        conflicts:
+          items.filter((o) => o.status === "conflict").length +
+          Number(!!state?.sourceChanged),
         count: items.filter((o) => o.status !== "acked").length,
         error: items.some((o) => o.status === "error"),
         conflict:
@@ -132,23 +140,25 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
     return () => sub.unsubscribe();
   }, [id]);
   const label =
-    busy || server?.busy
-      ? "Sincronizando…"
-      : info.conflict
-        ? "Conflicto pendiente de resolución"
-        : failure || info.error || (server?.problem && navigator.onLine)
-          ? "Error de sincronización"
-          : info.count
-            ? info.count === 1
-              ? "1 cambio pendiente"
-              : info.count + " cambios pendientes"
-            : info.seq !== seq
-              ? "Verificando historial"
-              : seq
-                ? shared
-                  ? "Sincronizado · Desarrollo"
-                  : "Sincronizado con el backend simulado"
-                : "Sin pendientes";
+    shared && server?.problem && !info.conflict
+      ? "Sin conexión al servidor"
+      : busy || server?.busy
+        ? "Sincronizando…"
+        : info.conflict
+          ? "Conflicto pendiente de resolución"
+          : failure || info.error || (server?.problem && navigator.onLine)
+            ? "Error de sincronización"
+            : info.count
+              ? info.count === 1
+                ? "1 cambio pendiente"
+                : info.count + " cambios pendientes"
+              : info.seq !== seq
+                ? "Verificando historial"
+                : seq
+                  ? shared
+                    ? "Sincronizado · Desarrollo"
+                    : "Sincronizado con el backend simulado"
+                  : "Sin pendientes";
   return (
     <div className="sync">
       <button
@@ -167,7 +177,11 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
       {shared && !!server?.people.length && (
         <small>
           {server.people
-            .map((p) => p.actor + (p.product ? " · " + p.product : ""))
+            .map(
+              (p) =>
+                (p.actor.startsWith("Demo ") ? "Almacenista" : p.actor) +
+                (p.product ? " · " + p.product : ""),
+            )
             .join(", ")}
         </small>
       )}
@@ -177,7 +191,7 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
           <button onClick={() => panel.current?.close()}>Cerrar panel</button>
         </div>
         <p>
-          {navigator.onLine ? "Con red" : "Sin red"} ·{" "}
+          {networkLabel()} ·{" "}
           {shared
             ? "Servidor de desarrollo " +
               (server?.problem
@@ -203,7 +217,12 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
         </small>
         {shared ? (
           <>
-            <p className="danger">{extra.details || server?.problem}</p>
+            <p className="danger">
+              {extra.details ||
+                (server?.problem
+                  ? "Revisa la red o el servidor. Tus cambios guardados siguen en este dispositivo."
+                  : "")}
+            </p>
             <button
               className="wide solid"
               disabled={server?.busy}
@@ -212,8 +231,21 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
               <RefreshCw />
               Sincronizar ahora
             </button>
+            <Diagnostics
+              load={load}
+              count={info.count}
+              conflicts={info.conflicts}
+              last={extra.last}
+              available={
+                server?.problem
+                  ? "No disponible"
+                  : server?.actor
+                    ? "Disponible"
+                    : "En consulta"
+              }
+            />
             <label>
-              Colaboración experimental · {server?.actor}
+              Colaboración experimental
               <select
                 aria-label="Asignación voluntaria"
                 value={assignment.get(id) ?? ""}

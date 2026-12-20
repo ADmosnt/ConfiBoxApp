@@ -12,6 +12,7 @@ export const shared =
 export type Snapshot = {
   id: string;
   groups: Group[];
+  review?: string[];
   heads?: Record<string, string>;
   remote?: number;
   confirmed?: Group[];

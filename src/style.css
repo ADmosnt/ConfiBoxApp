@@ -682,3 +682,15 @@ section:has(dialog[open]) {
 .sync dialog button {
   padding-inline: 12px;
 }
+.diagnosis {
+  overflow-wrap: anywhere;
+}
+.sync dialog input {
+  font-size: 16px;
+}
+.sync dialog form {
+  margin-block: 12px;
+}
+.sync dialog h2 {
+  overflow-wrap: anywhere;
+}

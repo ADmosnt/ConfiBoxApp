@@ -1,3 +1,4 @@
+import { alias, stats, recordNetwork } from "./metrics";
 import {
   db,
   loads,
@@ -17,6 +18,8 @@ export const status = new Map<
 >();
 export const assignment = new Map<string, string>();
 type ResponseData = {
+  serverTime: number;
+  lastChange?: { at: number; device: string };
   source: Load;
   groups: Group[];
   heads: Record<string, string>;
@@ -93,10 +96,8 @@ export function exchange(load: Load) {
           };
         }),
       );
-      const response = await fetch("/dev/exchange", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const body = JSON.stringify({
+          alias: alias(device),
           loadId: load.id,
           device,
           actor,
@@ -104,10 +105,35 @@ export function exchange(load: Load) {
           active: location.hash === "#" + load.id,
           ops,
         }),
+        begin = performance.now();
+      stats.solicitudes++;
+      stats.bytesEnviados += new Blob([body]).size;
+      stats.bytesFotosSubidas += ops.reduce(
+        (sum, o) => sum + (o.report?.photo?.length ?? 0),
+        0,
+      );
+      const response = await fetch("/dev/exchange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
         signal: AbortSignal.timeout(12000),
       });
       if (!response.ok) throw Error("Servidor rechazó el lote");
-      const data: ResponseData = await response.json();
+      const raw = await response.text();
+      stats.ultimaRespuesta = new Blob([raw]).size;
+      stats.bytesRecibidos += stats.ultimaRespuesta;
+      const data: ResponseData = JSON.parse(raw);
+      recordNetwork(true);
+      const half = (performance.now() - begin) / 2;
+      if (
+        data.lastChange &&
+        data.lastChange.device !== device &&
+        local &&
+        data.revision > (local.remote ?? 0)
+      )
+        stats.propagacionEstimadaMs = Math.round(
+          data.serverTime - data.lastChange.at + half,
+        );
       if (
         data.source.id !== load.id ||
         !Number.isSafeInteger(data.revision) ||
@@ -116,6 +142,7 @@ export function exchange(load: Load) {
         throw Error("Respuesta antigua");
       for (const g of data.groups)
         if (typeof g.report?.photo === "string") {
+          stats.bytesFotosRecibidas += String(g.report.photo).length;
           const [type, bytes] = (g.report.photo as string).split(",");
           g.report.photo = new Blob(
             [Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))],
@@ -187,6 +214,9 @@ export function exchange(load: Load) {
             ...state,
             groups: merged,
             confirmed: data.groups,
+            review: pending
+              .filter((o) => o.status === "conflict")
+              .map((o) => o.key),
             heads,
             remote: data.revision,
             lastSync:
@@ -196,6 +226,7 @@ export function exchange(load: Load) {
       });
       status.set(id, { people: data.people, actor, busy: false, problem: "" });
     } catch (e) {
+      recordNetwork(false);
       status.set(id, {
         people: [],
         actor: old?.actor ?? "",

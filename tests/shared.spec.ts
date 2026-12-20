@@ -54,7 +54,9 @@ test("Dos dispositivos · servidor compartido, reinicio y acuse perdido", async 
     await plus(B, 1);
     await expect(row(A, 1)).toContainText("1 / 2", { timeout: 16000 });
     await expect(row(B)).toContainText("1 / 10", { timeout: 16000 });
-    await expect(A.locator(".sync > small")).toContainText(/Demo .+, Demo/);
+    await expect(A.locator(".sync > small")).toContainText(
+      /Almacenista .+, Almacenista/,
+    );
     await shot(A, "despacho");
     await indicator(A).click();
     await A.getByLabel("Asignación voluntaria").selectOption("AR-01");
@@ -81,6 +83,7 @@ test("Dos dispositivos · servidor compartido, reinicio y acuse perdido", async 
     await a.setOffline(false);
     await expect(indicator(A)).toContainText("Conflicto", { timeout: 12000 });
     await indicator(A).click();
+    await expect(row(A)).toContainText("Requiere revisión");
     await shot(A, "conflicto");
     await A.getByText("Cerrar panel").click();
     await row(B, 1).getByLabel("Restar").click();

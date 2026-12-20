@@ -1,3 +1,4 @@
+import { stats } from "./metrics";
 import { exchange, startShared } from "./shared";
 import { shared } from "./store";
 import { liveQuery } from "dexie";
@@ -113,6 +114,7 @@ function Dispatch({
       if (a === "zero") projected.current.set(g.key, 0);
       if (typeof a === "object" && "value" in a)
         projected.current.set(g.key, a.value);
+      const tapped = performance.now();
       backlog.current++;
       onBusy(true);
       busy((n) => n + 1);
@@ -120,6 +122,13 @@ function Dispatch({
         .then(async () => {
           if (seq.current < 0) return;
           const next = await save(load, g.key, a, seq.current, remote.current);
+          stats.escrituras++;
+          stats.ultimoGuardadoMs = Math.round(performance.now() - tapped);
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              stats.ultimaVistaMs = Math.round(performance.now() - tapped);
+            }),
+          );
           seq.current = next.seq;
           set(next);
         })
@@ -325,6 +334,7 @@ function Dispatch({
           {...{ g, change, load }}
           pending={Number(pending > 0)}
           compact={compact}
+          review={!!state.sourceChanged || !!state.review?.includes(g.key)}
           head={state.heads?.[g.product]}
           related={byProduct.get(g.product)!}
         />
