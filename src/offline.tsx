@@ -68,6 +68,7 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
     return () => window.removeEventListener("shared-status", update);
   }, []);
   const server = status.get(id);
+  const [feedback, respond] = useState("");
   const [extra, update] = useState({
     last: 0,
     details: "",
@@ -119,7 +120,7 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
             ? conflict.error +
               " · " +
               target?.name +
-              " · Local " +
+              " · Este dispositivo " +
               (target?.count ?? "—") +
               " · Servidor " +
               (confirmed?.count ?? "—")
@@ -129,7 +130,9 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
         conflicts:
           items.filter((o) => o.status === "conflict").length +
           Number(!!state?.sourceChanged),
-        count: items.filter((o) => o.status !== "acked").length,
+        count: items.filter(
+          (o) => o.status === "pending" || o.status === "error",
+        ).length,
         error: items.some((o) => o.status === "error"),
         conflict:
           !!state?.sourceChanged || items.some((o) => o.status === "conflict"),
@@ -142,7 +145,7 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
   const label =
     shared && server?.problem && !info.conflict
       ? "Sin conexión al servidor"
-      : busy || server?.busy
+      : busy && !info.conflict
         ? "Sincronizando…"
         : info.conflict
           ? "Conflicto pendiente de resolución"
@@ -162,9 +165,12 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
   return (
     <div className="sync">
       <button
-        onClick={() => panel.current?.showModal()}
+        onClick={() => {
+          respond("");
+          panel.current?.showModal();
+        }}
         className={
-          failure || info.error || info.conflict
+          failure || info.error || info.conflict || server?.problem
             ? "danger"
             : info.count
               ? "amber"
@@ -202,7 +208,10 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
             : "Simulador local"}
         </p>
         <b>{label}</b>
-        <p>Pendientes · {info.count}</p>
+        <p>
+          Por enviar · {info.count}{" "}
+          {info.conflicts > 0 && <> · En conflicto · {info.conflicts}</>}
+        </p>
         <small>
           Último acuse ·{" "}
           {extra.last
@@ -223,14 +232,41 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
                   ? "Revisa la red o el servidor. Tus cambios guardados siguen en este dispositivo."
                   : "")}
             </p>
+            {info.conflict && (
+              <p>
+                Los cambios en conflicto se conservan para revisión. Actualizar
+                no los vuelve a enviar. Puedes seguir contando otros productos.
+              </p>
+            )}
             <button
               className="wide solid"
-              disabled={server?.busy}
-              onClick={() => exchange(load).catch(() => {})}
+              disabled={busy}
+              onClick={async () => {
+                start(true);
+                respond("");
+                try {
+                  await exchange(load);
+                  respond(
+                    "Consulta completada a las " +
+                      new Date().toLocaleTimeString("es"),
+                  );
+                } catch {
+                  respond(
+                    "No se pudo consultar el servidor. Vuelve a intentarlo.",
+                  );
+                } finally {
+                  start(false);
+                }
+              }}
             >
               <RefreshCw />
-              Sincronizar ahora
+              {busy
+                ? "Consultando…"
+                : info.conflict && !info.count
+                  ? "Actualizar datos del servidor"
+                  : "Sincronizar ahora"}
             </button>
+            {feedback && <small aria-live="polite">{feedback}</small>}
             <Diagnostics
               load={load}
               count={info.count}
@@ -310,7 +346,7 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
             </button>
           </details>
         )}
-        {info.conflict && (
+        {!shared && info.conflict && (
           <p>Requiere revisión manual. El conteo local se conserva.</p>
         )}
         {info.seq > seq && (

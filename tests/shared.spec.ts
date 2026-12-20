@@ -84,6 +84,25 @@ test("Dos dispositivos · servidor compartido, reinicio y acuse perdido", async 
     await expect(indicator(A)).toContainText("Conflicto", { timeout: 12000 });
     await indicator(A).click();
     await expect(row(A)).toContainText("Requiere revisión");
+    const refresh = A.getByRole("button", {
+      name: "Actualizar datos del servidor",
+    });
+    await expect(refresh).toBeEnabled();
+    await refresh.click();
+    await expect(A.getByText(/Consulta completada/)).toBeVisible();
+    await expect(A.getByText(/Por enviar · 0.*En conflicto · 1/)).toBeVisible();
+    const label = A.locator(".sync dialog > b");
+    await label.evaluate((el) =>
+      new MutationObserver(() =>
+        el.setAttribute("data-changed", "yes"),
+      ).observe(el, { subtree: true, childList: true, characterData: true }),
+    );
+    await A.waitForResponse(
+      (r) =>
+        r.url().endsWith("/dev/exchange") &&
+        r.request().postDataJSON().loadId === "C-104",
+    );
+    await expect(label).not.toHaveAttribute("data-changed", "yes");
     await shot(A, "conflicto");
     await A.getByText("Cerrar panel").click();
     await row(B, 1).getByLabel("Restar").click();

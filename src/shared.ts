@@ -51,7 +51,7 @@ export function exchange(load: Load) {
     const old = status.get(id);
     status.set(id, {
       people: old?.people ?? [],
-      problem: "",
+      problem: old?.problem ?? "",
       busy: true,
       actor: old?.actor ?? "",
     });
