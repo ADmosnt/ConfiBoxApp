@@ -1,3 +1,4 @@
+import { contribution, result, type Decision } from "../src/decision.ts";
 import { setup } from "./lan.ts";
 import { createServer as https } from "node:https";
 import type { RequestListener } from "node:http";
@@ -17,6 +18,7 @@ const sql = new DatabaseSync(
   process.env.DB_FILE || (lan ? "lan.sqlite" : "development.sqlite"),
 );
 sql.exec(`PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS resolutions(original TEXT PRIMARY KEY,decision TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sources(id TEXT,version INTEGER,body TEXT,PRIMARY KEY(id,version));
 CREATE TABLE IF NOT EXISTS state(id TEXT PRIMARY KEY,body TEXT);
 CREATE TABLE IF NOT EXISTS events(uuid TEXT PRIMARY KEY,request TEXT,receipt TEXT,previous INTEGER);
@@ -58,6 +60,7 @@ if (process.env.DEMO_SOURCE_V2 === "1") {
   }
 }
 type Command = {
+  decision?: Decision;
   operationId: string;
   loadId: string;
   device: string;
@@ -111,7 +114,40 @@ function execute(s: State, o: Command) {
       throw Error("Producto bloqueado por novedad");
     if ((s.heads[g.product] ?? "root") !== o.parent)
       throw Error("Otra aportación al mismo producto");
-    if (o.intent === "report" && o.report) {
+    if (o.intent === "resolve") {
+      const decision = o.decision;
+      if (!decision?.ids?.length || !Array.isArray(decision.ids))
+        throw Error("Falta la lista de operaciones");
+      const originals = sql
+        .prepare(
+          `SELECT e.uuid,json_extract(e.request,'$.intent') AS intent FROM events e
+LEFT JOIN resolutions r ON r.original=e.uuid
+WHERE r.original IS NULL AND json_extract(e.receipt,'$.accepted')=0
+AND json_extract(e.request,'$.device')=? AND json_extract(e.request,'$.key')=?
+AND json_extract(e.request,'$.loadId')=? AND json_extract(e.request,'$.sourceVersion')=?
+AND json_extract(e.request,'$.intent')!='resolve' ORDER BY json_extract(e.request,'$.seq')`,
+        )
+        .all(o.device, o.key, o.loadId, o.sourceVersion);
+      if (
+        JSON.stringify(originals.map((x) => x.uuid)) !==
+          JSON.stringify(decision.ids) ||
+        originals.some((x) => x.intent === "report")
+      )
+        throw Error("Conflictos distintos o novedad pendiente");
+      const total = result(
+        decision.choice,
+        previous,
+        contribution(originals.map((x) => ({ intent: String(x.intent) }))),
+        o.count,
+        g.expected,
+      );
+      if (total !== o.count) throw Error("Revisa el total");
+      for (const id of decision.ids)
+        sql
+          .prepare("INSERT INTO resolutions VALUES(?,?)")
+          .run(id, o.operationId);
+      g.count = total;
+    } else if (o.intent === "report" && o.report) {
       const { photo, reason, note } = o.report;
       if (
         photo &&
@@ -129,6 +165,7 @@ function execute(s: State, o: Command) {
         original.device !== o.device ||
         original.key !== o.key ||
         original.intent === "undo" ||
+        original.intent === "resolve" ||
         o.count !== p.previous
       )
         throw Error("Compensación inválida");
@@ -162,6 +199,7 @@ function execute(s: State, o: Command) {
     error,
     revision: s.revision,
     sourceVersion: s.source.revision,
+    resolved: !error && o.intent === "resolve" ? o.decision!.ids : undefined,
     photoStored: !error && !!o.report?.photo,
     at: Date.now(),
   };
@@ -209,6 +247,7 @@ function exchange(body: {
       source: currentSource(s),
       receipts,
       people,
+      decisions: true,
       serverTime: Date.now(),
     };
   } catch (e) {

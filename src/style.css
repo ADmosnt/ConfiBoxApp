@@ -694,3 +694,31 @@ section:has(dialog[open]) {
 .sync dialog h2 {
   overflow-wrap: anywhere;
 }
+
+.resolution {
+  border-block: 1px solid var(--edge);
+  padding-bottom: 10px;
+}
+.resolution h3 {
+  font-size: 16px;
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.resolution small b {
+  display: block;
+  font-size: 21px;
+  color: var(--text);
+}
+.sync .resolution button {
+  width: 100%;
+  margin: 6px 0;
+}
+.resolution [aria-pressed="true"] {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: #183767;
+}
+.resolution input {
+  margin: 6px 0;
+}

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { networkLabel } from "./metrics";
 
+import { casesFor, Resolution } from "./resolution";
 import { Diagnostics } from "./diagnostics";
 
 import { useRef, useEffect, useState } from "react";
@@ -70,6 +71,7 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
   const server = status.get(id);
   const [feedback, respond] = useState("");
   const [extra, update] = useState({
+    cases: [] as ReturnType<typeof casesFor>,
     last: 0,
     details: "",
     products: [] as string[],
@@ -112,6 +114,7 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
       const target = state?.groups.find((g) => g.key === conflict?.key);
       const confirmed = state?.confirmed?.find((g) => g.key === conflict?.key);
       update({
+        cases: shared ? casesFor(state, items) : [],
         last: state?.lastSync ?? 0,
         products: [...new Set(state?.groups.map((g) => g.product))],
         details: state?.sourceChanged
@@ -227,17 +230,19 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
         {shared ? (
           <>
             <p className="danger">
-              {extra.details ||
+              {(!extra.cases.length && extra.details) ||
                 (server?.problem
                   ? "Revisa la red o el servidor. Tus cambios guardados siguen en este dispositivo."
                   : "")}
             </p>
-            {info.conflict && (
-              <p>
-                Los cambios en conflicto se conservan para revisión. Actualizar
-                no los vuelve a enviar. Puedes seguir contando otros productos.
-              </p>
-            )}
+            {extra.cases.map((c) => (
+              <Resolution
+                key={JSON.stringify([c.key, c.parent, c.ids, c.blocked])}
+                item={c}
+                load={load}
+                tell={respond}
+              />
+            ))}
             <button
               className="wide solid"
               disabled={busy}

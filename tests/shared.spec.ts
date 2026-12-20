@@ -103,7 +103,19 @@ test("Dos dispositivos · servidor compartido, reinicio y acuse perdido", async 
         r.request().postDataJSON().loadId === "C-104",
     );
     await expect(label).not.toHaveAttribute("data-changed", "yes");
+    await A.getByText("Hacer un reconteo físico").click();
+    await A.getByLabel("Total físico").fill("11");
+    await expect(A.getByText("Introduce un entero de 0 a 10")).toBeDisabled();
+    await A.getByText("Conservar el conteo del servidor").click();
+    await expect(A.getByText("Confirmar total · 3")).toBeEnabled();
+    await A.getByText(/Sumar mi aporte/).click();
     await shot(A, "conflicto");
+    await A.getByText("Confirmar total · 4").click();
+    await expect(
+      A.getByText("Decisión confirmada por el servidor."),
+    ).toBeVisible();
+    await expect(indicator(A)).toContainText("Sincronizado");
+    await expect(row(B)).toContainText("4 / 10", { timeout: 12000 });
     await A.getByText("Cerrar panel").click();
     await row(B, 1).getByLabel("Restar").click();
     await expect(indicator(B)).toContainText("pendiente");
@@ -141,7 +153,7 @@ test("Dos dispositivos · servidor compartido, reinicio y acuse perdido", async 
       { timeout: 15000 },
     );
     await expect(row(A, 1).getByLabel("Sumar")).toBeDisabled();
-    await expect(row(B)).toContainText("3 / 10");
+    await expect(row(B)).toContainText("4 / 10");
   } finally {
     await a.close();
     await b.close();
@@ -175,13 +187,14 @@ test("Contrato · correcciones concurrentes, novedad, compensación y versión d
   }
   let stop = await launch();
   try {
-    const key = JSON.stringify(["AR-01", "Bultos", 6]);
+    let key = JSON.stringify(["AR-01", "Bultos", 6]);
     async function send(
       device: string,
       intent: string,
       parent: string,
       count: number,
       seq: number,
+      decision?: { choice: string; ids: string[] },
     ) {
       const actor = "Demo " + device;
       const op = {
@@ -189,6 +202,7 @@ test("Contrato · correcciones concurrentes, novedad, compensación y versión d
         device,
         seq,
         key,
+        decision,
         operationId: device + seq,
         loadId: "C-104",
         intent,
@@ -221,6 +235,29 @@ test("Contrato · correcciones concurrentes, novedad, compensación y versión d
     expect(
       (await send("B", "increment", "A3", 6, 2)).receipts[0].error,
     ).toContain("bloqueado");
+    const rice = key;
+    key = JSON.stringify(["CF-03", "Unidades", 1]);
+    await send("A", "set", "root", 2, 10);
+    await send("B", "increment", "root", 1, 10);
+    const keep = { choice: "keep", ids: ["B10"] };
+    expect(
+      (await send("B", "resolve", "A10", 2, 11, keep)).receipts[0].accepted,
+    ).toBe(true);
+    await send("A", "set", "A10", 5, 11);
+    const recount = { choice: "recount", ids: ["A11"] };
+    expect(
+      (await send("A", "resolve", "A10", 4, 12, recount)).receipts[0].accepted,
+    ).toBe(false);
+    expect(
+      (await send("A", "resolve", "B11", 4, 13, recount)).receipts[0].accepted,
+    ).toBe(true);
+    expect(
+      (await send("A", "resolve", "B11", 4, 13, recount)).receipts[0].accepted,
+    ).toBe(true);
+    expect(
+      (await send("A", "resolve", "A13", 6, 14, recount)).receipts[0].accepted,
+    ).toBe(false);
+    key = rice;
     await stop();
     stop = await launch(true);
     const changed = await send("B", "increment", "A4", 6, 3);

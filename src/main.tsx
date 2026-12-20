@@ -333,6 +333,7 @@ function Dispatch({
           key={g.key}
           {...{ g, change, load }}
           pending={Number(pending > 0)}
+          resolving={state.resolving?.includes(g.product)}
           compact={compact}
           review={!!state.sourceChanged || !!state.review?.includes(g.key)}
           head={state.heads?.[g.product]}

@@ -210,6 +210,7 @@ function ProductCard({
   compact,
   head,
   review,
+  resolving,
   g,
   related,
   pending,
@@ -219,6 +220,7 @@ function ProductCard({
   compact: boolean;
   head?: string;
   review: boolean;
+  resolving?: boolean;
   g: Group;
   related: Group[];
   pending: number;
@@ -310,7 +312,7 @@ function ProductCard({
       <div className="row counter">
         <button
           aria-label="Restar"
-          disabled={locked || (!pending && !n)}
+          disabled={resolving || locked || (!pending && !n)}
           onClick={() => change(g, -1)}
         >
           <Minus />
@@ -318,7 +320,7 @@ function ProductCard({
         <button
           className="number"
           aria-label={"Editar cantidad de " + g.name}
-          disabled={locked || !!pending}
+          disabled={resolving || locked || !!pending}
           onClick={() => {
             write(g.count === null ? "" : String(n));
             opened.current = head;
@@ -334,7 +336,7 @@ function ProductCard({
         </button>
         <button
           aria-label="Sumar"
-          disabled={locked || (!pending && full)}
+          disabled={resolving || locked || (!pending && full)}
           onClick={() => change(g, 1)}
         >
           <Plus />
@@ -344,7 +346,7 @@ function ProductCard({
         <button
           className="wide finish"
           title="Marcar completo"
-          disabled={!!pending || full}
+          disabled={resolving || !!pending || full}
           onClick={() => change(g, "complete")}
         >
           <CheckCheck />
@@ -398,7 +400,7 @@ function ProductCard({
           <button
             className="wide amber report"
             title="Reportar novedad"
-            disabled={full || !!pending}
+            disabled={resolving || full || !!pending}
             onClick={() => {
               opened.current = head;
               dialog.current?.showModal();
@@ -567,6 +569,7 @@ function Photo({ blob }: { blob: Blob }) {
 export const Product = memo(
   ProductCard,
   (a, b) =>
+    a.resolving === b.resolving &&
     a.review === b.review &&
     a.head === b.head &&
     a.load === b.load &&

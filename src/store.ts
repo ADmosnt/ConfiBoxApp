@@ -12,6 +12,9 @@ export const shared =
 export type Snapshot = {
   id: string;
   groups: Group[];
+  confirmedHeads?: Record<string, string>;
+  decisions?: boolean;
+  resolving?: string[];
   review?: string[];
   heads?: Record<string, string>;
   remote?: number;
@@ -32,9 +35,18 @@ export type Operation = {
   key: string;
   count: number | null;
   kind: "count" | "report" | "undo";
-  status: "pending" | "acked" | "conflict" | "error";
+  decision?: import("./decision").Decision;
+  resolvedBy?: string;
+  status: "resolved" | "rejected" | "pending" | "acked" | "conflict" | "error";
   loadId: string;
-  intent?: "increment" | "decrement" | "set" | "complete" | "undo" | "report";
+  intent?:
+    | "resolve"
+    | "increment"
+    | "decrement"
+    | "set"
+    | "complete"
+    | "undo"
+    | "report";
   parent?: string;
   sourceVersion?: number;
   error?: string;
@@ -119,6 +131,12 @@ export function save(
       (shared && state.remote !== expectedRemote)
     )
       throw Error("La carga cambió. Recarga y verifica el conteo.");
+    if (
+      state.resolving?.includes(
+        state.groups.find((g) => g.key === key)?.product ?? "",
+      )
+    )
+      throw Error("Espera la confirmación del servidor");
     const previous = state.groups.find((x) => x.key === key)?.count ?? null;
     if (a === "undo" && state.undo?.key !== key)
       throw Error("No hay cambio para deshacer");
