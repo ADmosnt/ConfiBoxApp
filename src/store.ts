@@ -1,3 +1,4 @@
+import type { Flow, Change } from "./flow";
 import Dexie, { type Table } from "dexie";
 import {
   apply,
@@ -10,6 +11,9 @@ export const shared =
   typeof document !== "undefined" &&
   !!document.querySelector("meta[name=shared]");
 export type Snapshot = {
+  flow?: Flow;
+  serverFlow?: Flow;
+  conflicts?: number;
   id: string;
   groups: Group[];
   confirmedHeads?: Record<string, string>;
@@ -26,6 +30,7 @@ export type Snapshot = {
   undo?: { key: string; previous: number | null };
 };
 export type Operation = {
+  flow?: Change;
   operationId: string;
   id: string;
   seq: number;
@@ -34,12 +39,13 @@ export type Operation = {
   device: string;
   key: string;
   count: number | null;
-  kind: "count" | "report" | "undo";
+  kind: "flow" | "count" | "report" | "undo";
   decision?: import("./decision").Decision;
   resolvedBy?: string;
   status: "resolved" | "rejected" | "pending" | "acked" | "conflict" | "error";
   loadId: string;
   intent?:
+    | "flow"
     | "resolve"
     | "increment"
     | "decrement"
@@ -127,6 +133,7 @@ export function save(
       state = await loads.get(id);
     if (
       !state ||
+      (state.flow && state.flow.phase !== "dispatch") ||
       state.seq !== expectedSeq ||
       (shared && state.remote !== expectedRemote)
     )
@@ -138,6 +145,15 @@ export function save(
     )
       throw Error("Espera la confirmación del servidor");
     const previous = state.groups.find((x) => x.key === key)?.count ?? null;
+    if (
+      shared &&
+      (await operations
+        .where("[id+status]")
+        .equals([id, "pending"])
+        .filter((o) => o.flow?.type === "dispatch")
+        .count())
+    )
+      throw Error("Despacho en confirmación");
     if (a === "undo" && state.undo?.key !== key)
       throw Error("No hay cambio para deshacer");
     const g = apply(

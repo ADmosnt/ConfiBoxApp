@@ -1,8 +1,12 @@
 # confiApp
 
+## Fase 4 · Despacho definitivo, cierre y devoluciones
+
+Consulta la [guía operativa, pruebas y capturas](docs/FASE_4.md). Para probar Cierre usa `npm run build` y después `npm run shared:lan` en la red privada configurada, o `npm run shared` en la PC. Solo datos simulados. Las confirmaciones modifican de forma definitiva la base de desarrollo elegida.
+
 ## Fase 3.1 · Pruebas Android por red privada
 
-Consulta [configuración HTTPS y protocolo P01–P20](docs/FASE_3_1.md). Usa npm run build y npm run shared:lan. Requiere Windows, Git para Windows con OpenSSL y una interfaz física privada. La modalidad LAN usa lan.sqlite y su propio origen. La validación de red y los ensayos físicos están pendientes. No instales certificados sin autorización.
+Consulta [configuración HTTPS y protocolo P01–P20](docs/FASE_3_1.md). Usa npm run build y npm run shared:lan. Requiere Windows, Git para Windows con OpenSSL y una interfaz física privada. La modalidad LAN usa lan.sqlite y su propio origen. La validación física del nuevo flujo de cierre queda pendiente. No instales certificados sin autorización.
 
 ## Fase 3 · Servidor de desarrollo compartido
 
@@ -71,9 +75,3 @@ La vista compacta es la predeterminada. Detalle cambia la vista y localStorage g
 Toca el contador para introducir un entero entre cero y la meta. El doble visto completa y el triángulo abre novedades. Deshacer pide confirmación y revierte solo la última edición de la carga, incluso de cero a sin contar. Usa la secuencia vigente y añade una operación compensatoria en la misma transacción IndexedDB. No borra historial ni revierte reportes. Un reporte invalida el deshacer. La flecha está en la barra de herramientas superior.
 
 En Edge, la altura media interior de 80 tarjetas de bultos fue de 187 frente a 447 px a 360 px y 185 frente a 442 px a 390 px. Una ráfaga de diez incrementos tardó 152 ms hasta observar el total en la última ejecución local. El tiempo incluye Playwright y depende del equipo. No es una medición en Android físico. Pasaron 8 pruebas Vitest y 9 Playwright, lint, typecheck y build. Para reproducir las cuatro capturas define $env:COMPARE como carpeta de salida antes de npm run e2e.
-
-
-
-
-
-

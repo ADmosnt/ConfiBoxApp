@@ -161,6 +161,28 @@ test("C-180 · reinicio real de navegador sin red y actualización controlada", 
     await expect(
       page.locator("section").nth(3).locator("aside img"),
     ).toHaveJSProperty("naturalWidth", 192);
+    // Una pestaña abierta conserva la versión antigua mientras se activa la nueva.
+    const other = await context.newPage();
+    await other.goto(url);
+    updated = false;
+    await page.bringToFront();
+    await page.evaluate(async () =>
+      (await navigator.serviceWorker.ready).update().then(() => true),
+    );
+    await expect(page.getByText(/Actualización lista/)).toBeVisible();
+    await page.getByRole("link", { name: /Actualizar confiApp/ }).click();
+    await page.getByRole("button", { name: "Actualizar ahora" }).click();
+    await expect(page).toHaveURL(url + "#C-180");
+    await expect(page.locator(".sync > button")).toContainText(
+      "101 cambios pendientes",
+    );
+    expect(await snapshot(page)).toEqual(saved);
+    expect(
+      await page.evaluate(async () =>
+        (await caches.keys()).some((k) => k.startsWith("confiApp-shell-test-")),
+      ),
+    ).toBe(false);
+    await other.close();
     await page.locator(".sync > button").click();
     const simulate = async (mode: string) => {
       if (!(await page.locator(".sync dialog").isVisible()))

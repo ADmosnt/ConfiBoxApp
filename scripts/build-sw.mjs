@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 const files = readdirSync("dist", { recursive: true, withFileTypes: true })
-  .filter((f) => f.isFile() && f.name !== "sw.js")
+  .filter(
+    (f) => f.isFile() && f.name !== "sw.js" && f.name !== "actualizar.html",
+  )
   .map((f) =>
     ("/" + f.parentPath + "/" + f.name).replaceAll("\\", "/").slice(5),
   )

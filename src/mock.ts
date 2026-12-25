@@ -21,7 +21,7 @@ function line(
   };
 }
 export function listLoads(): Load[] {
-  return [
+  const base: Load[] = [
     {
       id: "C-104",
       route: "Ruta Norte",
@@ -45,6 +45,18 @@ export function listLoads(): Load[] {
       lines: [line("6", "AR-01", "Arroz blanco", 3, 6, "303")],
     },
     jornada(),
+  ];
+  return [
+    ...base,
+    ...[201, 202, 280, 299].map((n) => ({
+      ...base[n === 280 ? 2 : 0],
+      id: "C-" + n,
+      vehicle: "Camión " + n,
+      route:
+        "Ruta " +
+        { 201: "Oeste", 202: "Mercado", 280: "Central", 299: "Puerto" }[n],
+      initial: undefined,
+    })),
   ];
 }
 

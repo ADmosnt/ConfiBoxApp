@@ -36,3 +36,6 @@ self.addEventListener("fetch", (event) => {
       .then(async (cache) => (await cache.match(path)) ?? fetch(req)),
   );
 });
+self.addEventListener("message", (event) => {
+  if (event.data === "apply-update") event.waitUntil(self.skipWaiting());
+});

@@ -1,4 +1,6 @@
 export type Line = {
+  client?: string;
+  order?: string;
   id: string;
   product: string;
   name: string;
@@ -10,6 +12,7 @@ export type Line = {
   invoiceLine: string;
 };
 export type Load = {
+  plate?: string;
   id: string;
   route: string;
   vehicle: string;

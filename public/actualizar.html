@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Actualizar confiApp</title>
+    <style>
+      body {
+        background: #101010;
+        color: #fafafa;
+        font: 16px/1.5 system-ui;
+        margin: 12vh auto;
+        padding: 16px;
+        max-width: 410px;
+      }
+      main {
+        background: #222;
+        padding: 24px;
+        border: 1px solid #393939;
+        border-radius: 18px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0;
+      }
+      p {
+        color: #ccc;
+      }
+      button,
+      a {
+        font: inherit;
+        color: white;
+        background: #215dc1;
+        display: block;
+        padding: 13px;
+        width: 100%;
+        box-sizing: border-box;
+        border: 0;
+        border-radius: 28px;
+        text-align: center;
+        text-decoration: none;
+      }
+      button:disabled {
+        opacity: 0.65;
+      }
+      a {
+        background: none;
+        color: #81b4ff;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Actualizar confiApp</h1>
+      <p>
+        Guarda los formularios abiertos antes de continuar. Tus conteos, fotos y
+        operaciones guardadas permanecerán en este dispositivo.
+      </p>
+      <button>Actualizar ahora</button>
+      <p role="status"></p>
+      <a href="/">Volver a confiApp</a>
+    </main>
+    <script>
+      const btn = document.querySelector("button"),
+        statusText = document.querySelector("[role=status]"),
+        home = document.querySelector("a");
+      home.href = "/" + location.hash;
+      async function install() {
+        const sw = navigator.serviceWorker;
+        const reg = await sw.register("/sw.js", { updateViaCache: "none" });
+        if (!reg.installing) await reg.update();
+        const worker = reg.installing || reg.waiting || reg.active;
+        if (!worker) throw Error();
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => finish(false), 30000);
+          function finish(ok) {
+            clearTimeout(timer);
+            worker.removeEventListener("statechange", check);
+            if (ok) resolve();
+            else reject();
+          }
+          function check() {
+            if (worker.state === "installed")
+              worker.postMessage("apply-update");
+            if (worker.state === "activated") finish(true);
+            if (worker.state === "redundant") finish(false);
+          }
+          worker.addEventListener("statechange", check);
+          check();
+        });
+        location.replace(home.href);
+      }
+      btn.onclick = async () => {
+        btn.disabled = true;
+        statusText.textContent = "Comprobando la versión del servidor…";
+        try {
+          await install();
+        } catch {
+          statusText.textContent =
+            "No se pudo actualizar. Verifica la red local y la conexión HTTPS. Puedes volver a la app y reintentar.";
+          btn.disabled = false;
+        }
+      };
+    </script>
+  </body>
+</html>

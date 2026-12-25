@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { networkLabel } from "./metrics";
+import { networkLabel, version as appVersion } from "./metrics";
 
 import { casesFor, Resolution } from "./resolution";
 import { Diagnostics } from "./diagnostics";
@@ -21,21 +21,32 @@ export function register() {
           window.dispatchEvent(new Event("update-ready"));
       };
       notify();
+      const update = () => {
+        if (navigator.onLine && !document.hidden)
+          void reg.update().catch(() => {});
+      };
+      window.addEventListener("online", update);
+      document.addEventListener("visibilitychange", update);
       reg.addEventListener("updatefound", () =>
         reg.installing?.addEventListener("statechange", notify),
       );
     })
     .catch(() => window.dispatchEvent(new Event("cache-error")));
 }
-export function CacheNotice() {
+export function CacheNotice({ writing }: { writing: boolean }) {
   const [msg, set] = useState("");
   useEffect(() => {
     const waiting = () =>
-      set(
-        "Actualización lista. Tras guardar, cierra todas las ventanas de confiApp y vuelve a abrir.",
-      );
+      set("Actualización lista. Guarda los cambios antes de continuar.");
     const failed = () =>
       set("No se completó la precarga. Vuelve a abrir con conexión.");
+    if (navigator.serviceWorker)
+      void navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => {
+          if (reg?.waiting) waiting();
+        })
+        .catch(failed);
     window.addEventListener("update-ready", waiting);
     window.addEventListener("cache-error", failed);
     if (import.meta.env.PROD && navigator.serviceWorker)
@@ -56,7 +67,17 @@ export function CacheNotice() {
       !location.hash ||
       msg.startsWith("Actualización") ||
       msg.startsWith("No ")) ? (
-    <p>{msg}</p>
+    <div>
+      <p>{msg}</p>
+      {!writing && (msg.startsWith("Actualización") || !location.hash) && (
+        <a className="updateLink" href={"/actualizar.html" + location.hash}>
+          {msg.startsWith("Actualización")
+            ? "Actualizar confiApp"
+            : "Buscar actualizaciones"}{" "}
+          · v{appVersion}
+        </a>
+      )}
+    </div>
   ) : null;
 }
 export function Status({ load, seq }: { load: Load; seq: number }) {
@@ -110,11 +131,16 @@ export function Status({ load, seq }: { load: Load; seq: number }) {
     const sub = liveQuery(async () => {
       const items = await historyFor(id);
       const state = await loads.get(id);
-      const conflict = items.find((x) => x.status === "conflict");
+      const conflict = items.find((x) => !x.flow && x.status === "conflict");
       const target = state?.groups.find((g) => g.key === conflict?.key);
       const confirmed = state?.confirmed?.find((g) => g.key === conflict?.key);
       update({
-        cases: shared ? casesFor(state, items) : [],
+        cases: shared
+          ? casesFor(
+              state,
+              items.filter((o) => !o.flow),
+            )
+          : [],
         last: state?.lastSync ?? 0,
         products: [...new Set(state?.groups.map((g) => g.product))],
         details: state?.sourceChanged

@@ -1,3 +1,10 @@
+import {
+  blank,
+  applyFlow,
+  fixtureFlow,
+  type Flow,
+  type Change,
+} from "../src/flow.ts";
 import { contribution, result, type Decision } from "../src/decision.ts";
 import { setup } from "./lan.ts";
 import { createServer as https } from "node:https";
@@ -24,6 +31,7 @@ CREATE TABLE IF NOT EXISTS state(id TEXT PRIMARY KEY,body TEXT);
 CREATE TABLE IF NOT EXISTS events(uuid TEXT PRIMARY KEY,request TEXT,receipt TEXT,previous INTEGER);
 CREATE TABLE IF NOT EXISTS people(device TEXT,load TEXT,actor TEXT,product TEXT,seen INTEGER,PRIMARY KEY(device,load));`);
 type State = {
+  flow?: Flow;
   lastChange?: { at: number; device: string };
   source: Load;
   groups: Group[];
@@ -44,8 +52,23 @@ for (const l of listLoads()) {
   sql
     .prepare("INSERT OR IGNORE INTO sources VALUES(?,?,?)")
     .run(l.id, l.revision, JSON.stringify(l));
-  if (!sql.prepare("SELECT id FROM state WHERE id=?").get(l.id))
-    write({ source: l, groups: initialGroups(l), heads: {}, revision: 0 });
+  if (!sql.prepare("SELECT id FROM state WHERE id=?").get(l.id)) {
+    const groups = initialGroups(l);
+    write({
+      source: l,
+      groups,
+      heads: {},
+      revision: 0,
+      flow: fixtureFlow(
+        l,
+        groups,
+        ["C-202", "C-299"].includes(l.id)
+          ? "data:image/png;base64," +
+              readFileSync("public/icon-192.png", "base64")
+          : undefined,
+      ),
+    });
+  }
 }
 // Prueba explícita de sustitución del documento de origen, sin modificar el conteo anterior.
 if (process.env.DEMO_SOURCE_V2 === "1") {
@@ -60,6 +83,7 @@ if (process.env.DEMO_SOURCE_V2 === "1") {
   }
 }
 type Command = {
+  flow?: Change;
   decision?: Decision;
   operationId: string;
   loadId: string;
@@ -84,6 +108,71 @@ function currentSource(s: State): Load {
     ),
   );
 }
+function unresolved(id: string) {
+  return Number(
+    sql
+      .prepare(
+        `SELECT count(*) AS n FROM events e LEFT JOIN resolutions r ON r.original=e.uuid WHERE r.original IS NULL AND json_extract(e.request,'$.loadId')=? AND json_extract(e.receipt,'$.accepted')=0 AND json_extract(e.request,'$.intent')!='resolve' AND json_extract(e.request,'$.flow.type') IS NOT 'dispatch' AND json_extract(e.request,'$.flow.type') IS NOT 'close' AND json_extract(e.request,'$.flow.resolve') IS NULL`,
+      )
+      .get(id)!.n,
+  );
+}
+function processFlow(s: State, o: Command) {
+  const f = s.flow ?? blank(),
+    c = o.flow!;
+  if (
+    o.sourceVersion !== s.source.revision ||
+    currentSource(s).revision !== s.source.revision
+  )
+    throw Error("Cambió el origen");
+  if (c.type === "dispatch" || c.type === "close") {
+    if (c.resolve || o.parent !== String(s.revision) || unresolved(o.loadId))
+      throw Error("Cambios o conflictos recientes. Revisa el resumen.");
+  } else if (c.entry && o.parent !== (f.heads[c.entry.line] ?? "root"))
+    throw Error(
+      "Otro dispositivo modificó esta línea. Revisa posibles duplicados.",
+    );
+  if (c.resolve) {
+    const prev = sql
+      .prepare("SELECT * FROM events WHERE uuid=?")
+      .get(c.resolve);
+    const original = prev && JSON.parse(String(prev.request));
+    if (
+      !prev ||
+      JSON.parse(String(prev.receipt)).accepted ||
+      original.device !== o.device ||
+      original.loadId !== o.loadId ||
+      (!original.flow &&
+        (c.type !== "discard" || original.intent === "resolve")) ||
+      original.flow?.resolve ||
+      sql
+        .prepare("SELECT original FROM resolutions WHERE original=?")
+        .get(c.resolve)
+    )
+      throw Error("Revisión inválida");
+    if (
+      c.type !== "discard" &&
+      (original.flow.type !== c.type ||
+        JSON.stringify(original.flow.entry) !== JSON.stringify(c.entry))
+    )
+      throw Error("Cambió la propuesta");
+  }
+  const updated = applyFlow(
+    f,
+    s.source,
+    s.groups,
+    c,
+    o.operationId,
+    o.device,
+    Date.now(),
+  );
+  if (c.resolve)
+    sql
+      .prepare("INSERT INTO resolutions VALUES(?,?)")
+      .run(c.resolve, o.operationId);
+  s.flow = updated;
+  s.revision++;
+}
 function execute(s: State, o: Command) {
   const request = JSON.stringify(o);
   const prior = sql
@@ -92,6 +181,36 @@ function execute(s: State, o: Command) {
   if (prior) {
     if (prior.request !== request) throw Error("UUID reutilizado");
     return JSON.parse(String(prior.receipt));
+  }
+  if (
+    o.intent === "flow" &&
+    o.flow &&
+    o.loadId === s.source.id &&
+    o.operationId &&
+    Number.isSafeInteger(o.seq)
+  ) {
+    let error = "";
+    try {
+      processFlow(s, o);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    const receipt = {
+      operationId: o.operationId,
+      loadId: o.loadId,
+      device: o.device,
+      seq: o.seq,
+      accepted: !error,
+      error,
+      revision: s.revision,
+      sourceVersion: s.source.revision,
+      photoStored: !error,
+      at: Date.now(),
+    };
+    sql
+      .prepare("INSERT INTO events VALUES(?,?,?,?)")
+      .run(o.operationId, request, JSON.stringify(receipt), null);
+    return receipt;
   }
   const g = s.groups.find((x) => x.key === o.key);
   if (
@@ -110,6 +229,8 @@ function execute(s: State, o: Command) {
       currentSource(s).revision !== s.source.revision
     )
       throw Error("Cambió la carga de origen");
+    if (s.flow && s.flow.phase !== "dispatch")
+      throw Error("Despacho ya confirmado. Se conserva la operación tardía.");
     if (s.groups.some((x) => x.product === g.product && x.report))
       throw Error("Producto bloqueado por novedad");
     if ((s.heads[g.product] ?? "root") !== o.parent)
@@ -214,6 +335,7 @@ function exchange(body: {
   actor: string;
   product: string;
   alias?: string;
+  knownFlow?: number;
   active: boolean;
   ops: Command[];
 }) {
@@ -241,9 +363,12 @@ function exchange(body: {
     const people = sql
       .prepare("SELECT actor,product FROM people WHERE load=? AND seen>?")
       .all(body.loadId, Date.now() - 20000);
+    const conflicts = unresolved(body.loadId);
     sql.exec("COMMIT");
     return {
       ...s,
+      flow: body.knownFlow === s.revision ? undefined : (s.flow ?? blank()),
+      conflicts,
       source: currentSource(s),
       receipts,
       people,

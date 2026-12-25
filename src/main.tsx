@@ -1,3 +1,4 @@
+import { Closing, Finalize } from "./closing";
 import { stats } from "./metrics";
 import { exchange, startShared } from "./shared";
 import { shared } from "./store";
@@ -186,6 +187,8 @@ function Dispatch({
       </section>
     );
   if (!state) return <p>Abriendo carga…</p>;
+  if (state.flow && state.flow.phase !== "dispatch")
+    return <Closing load={load} s={state} />;
   const groups = state.groups,
     done = groups.filter((g) => g.count === g.expected).length;
 
@@ -340,10 +343,14 @@ function Dispatch({
           related={byProduct.get(g.product)!}
         />
       ))}
-      <button disabled className="wide">
-        <LockKeyhole />
-        Confirmación no disponible
-      </button>
+      {shared ? (
+        <Finalize load={load} s={state} />
+      ) : (
+        <button disabled className="wide">
+          <LockKeyhole />
+          Confirmación no disponible
+        </button>
+      )}
     </>
   );
 }

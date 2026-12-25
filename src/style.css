@@ -722,3 +722,150 @@ section:has(dialog[open]) {
 .resolution input {
   margin: 6px 0;
 }
+.finalBar {
+  position: fixed;
+  bottom: calc(72px + var(--safe));
+  max-width: 900px;
+  width: 100%;
+  left: 0;
+  right: 0;
+  margin: auto;
+  background: var(--bg);
+  padding: 8px 14px;
+  z-index: 2;
+  border-top: 1px solid var(--edge);
+}
+main:has(.finalBar) {
+  padding-bottom: calc(170px + var(--safe));
+}
+main:has(.finalBar) section {
+  scroll-margin-bottom: 165px;
+}
+.returnCard {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "head action" "bar bar" "counter counter" "detail detail";
+}
+.compact.returnCard .productHead small:last-child {
+  display: inline-block;
+  vertical-align: middle;
+}
+.returnCard:has(.returnAction) .productHead {
+  align-self: center;
+}
+.returnCard .returnAction {
+  grid-area: action;
+  color: var(--blue);
+  font-size: 14px;
+  align-self: start;
+  padding: 0 10px;
+  gap: 5px;
+}
+.returnCard .returnCount {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  font-variant-numeric: tabular-nums;
+}
+.returnCard .returnCount small {
+  font-size: 13px;
+}
+.returnCard .record {
+  grid-column: 1/-1;
+  min-width: 0;
+  padding: 10px;
+  margin: 0 0 10px;
+  background: var(--card);
+  border-radius: 10px;
+}
+.invoiceRow {
+  border-top: 1px solid var(--edge);
+  padding: 10px 0;
+}
+.invoiceRow p {
+  margin: 5px 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .returnCard .bar div {
+    transition: width 0.22s ease;
+  }
+}
+.closing > details {
+  margin: 4px 0;
+  padding: 0;
+}
+.closing .filters button {
+  font-size: 12px;
+  padding-inline: 4px;
+}
+.closing .filters button[aria-pressed="true"] {
+  padding-inline: 6px;
+}
+
+.closing p,
+.sheet p,
+.record {
+  overflow-wrap: anywhere;
+}
+.sheet button {
+  margin-top: 6px;
+}
+.sheet .counter input {
+  max-width: 44%;
+  text-align: center;
+  font-size: 22px;
+}
+.evidence {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.evidence img {
+  max-width: 100%;
+  max-height: 160px;
+  margin: 4px 0;
+}
+.closing section .evidence img {
+  max-height: 110px;
+}
+.closing .upload {
+  display: flex;
+  position: relative;
+  overflow: hidden;
+}
+.closing .upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.closing > details summary {
+  font-size: 14px;
+}
+.sheet {
+  overflow-wrap: anywhere;
+}
+.sheet .evidence img {
+  max-height: 84px;
+}
+.sheet label {
+  margin: 9px 0;
+}
+.closing .row button {
+  flex-shrink: 0;
+}
+.closing .row > .wide {
+  flex: 1;
+}
+
+.closing article .evidence img {
+  max-height: 68px;
+}
+
+.updateLink {
+  color: var(--blue);
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  font-weight: 600;
+}

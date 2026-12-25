@@ -1,3 +1,4 @@
+import { ClosingList } from "./closing";
 import { networkLabel } from "./metrics";
 import { shared } from "./store";
 import { liveQuery } from "dexie";
@@ -63,6 +64,18 @@ export function Shell({
       window.removeEventListener("offline", update);
     };
   }, []);
+  const [states, set] = useState<(Snapshot | undefined)[]>([]);
+  useEffect(() => {
+    const sub = liveQuery(() =>
+      loads.bulkGet(catalog.map((l) => identity(l))),
+    ).subscribe(set);
+    return () => sub.unsubscribe();
+  }, []);
+  const closing =
+    shared &&
+    ["close", "done"].includes(
+      states[catalog.findIndex((l) => l.id === route)]?.flow?.phase ?? "",
+    );
   const load = catalog.find((l) => l.id === route);
   return (
     <main>
@@ -72,8 +85,8 @@ export function Shell({
             <button
               className="icon"
               disabled={writing}
-              aria-label="Volver a despacho"
-              onClick={() => go("despacho")}
+              aria-label={closing ? "Volver a cierre" : "Volver a despacho"}
+              onClick={() => go(closing ? "cierre" : "despacho")}
             >
               <ArrowLeft />
             </button>
@@ -94,26 +107,33 @@ export function Shell({
           {networkLabel()}
         </small>
       </header>
-      <CacheNotice />
+      <CacheNotice writing={writing} />
       {load ? (
         children
+      ) : route === "cierre" && shared ? (
+        <ClosingList states={states} catalog={catalog} go={go} />
       ) : route === "cierre" ? (
         <article>
           <PackageCheck className="amber" />
           <h2>Cierre de rutas</h2>
-          <p>Pendiente de implementación</p>
+          <p>Abre la versión compartida para consultar y cerrar cargas.</p>
         </article>
       ) : (
         <Dashboard go={go} home={!route} />
       )}
-      <footer>Datos ficticios · Solo en este dispositivo</footer>
+      <footer>
+        Datos ficticios ·{" "}
+        {shared ? "Servidor de desarrollo" : "Solo en este dispositivo"}
+      </footer>
       <nav>
         {links.map(([name, Icon, path]) => (
           <button
             disabled={writing}
             key={name}
             aria-current={
-              (load ? "despacho" : route) === path ? "page" : undefined
+              (load ? (closing ? "cierre" : "despacho") : route) === path
+                ? "page"
+                : undefined
             }
             onClick={() => go(path)}
           >
@@ -141,6 +161,12 @@ function Dashboard({ home, go }: { home: boolean; go: (r: string) => void }) {
     ).subscribe({ next: set, error: () => fail(true) });
     return () => sub.unsubscribe();
   }, []);
+  const dispatch = catalog.filter((l, i) =>
+    states?.[i]?.flow
+      ? states[i]?.flow?.phase === "dispatch"
+      : !["C-201", "C-202", "C-280", "C-299"].includes(l.id),
+  );
+  const closing = states?.filter((x) => x?.flow?.phase === "close").length ?? 0;
   return (
     <>
       {home ? (
@@ -149,12 +175,15 @@ function Dashboard({ home, go }: { home: boolean; go: (r: string) => void }) {
           <div className="tiles">
             <button onClick={() => go("despacho")}>
               <Truck className="blue" />
-              <strong>{catalog.length}</strong>Cargas en preparación
+              <strong>{dispatch.length}</strong>Cargas en preparación
               <small>Despacho de camiones</small>
             </button>
             <button onClick={() => go("cierre")}>
               <PackageCheck className="amber" />
-              <strong>0</strong>Rutas por cerrar<small>Módulo pendiente</small>
+              <strong>{closing}</strong>Rutas por cerrar
+              <small>
+                {shared ? "Entregas y devoluciones" : "Solo en modo compartido"}
+              </small>
             </button>
           </div>
         </>
@@ -163,10 +192,11 @@ function Dashboard({ home, go }: { home: boolean; go: (r: string) => void }) {
       )}
       <div className="row heading">
         <h2>Cargas pendientes</h2>
-        <small>{catalog.length} registros</small>
+        <small>{dispatch.length} registros</small>
       </div>
       {error && <p role="alert">No se pudo consultar el progreso local.</p>}
-      {catalog.map((l, i) => {
+      {dispatch.map((l) => {
+        const i = catalog.indexOf(l);
         const groups = states?.[i]?.groups ?? initialGroups(l),
           done = groups.filter((x) => x.count === x.expected).length,
           b = groups.filter((x) => x.uom === "Bultos").length;
@@ -554,7 +584,7 @@ function ProductCard({
   }
 }
 
-function Photo({ blob }: { blob: Blob }) {
+export function Photo({ blob }: { blob: Blob }) {
   const [url, set] = useState("");
   useEffect(() => {
     const u = URL.createObjectURL(blob);

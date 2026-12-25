@@ -1,3 +1,4 @@
+import { applyFlow, type Flow, type Change } from "./flow";
 import { alias, stats, recordNetwork } from "./metrics";
 import {
   db,
@@ -18,6 +19,8 @@ export const status = new Map<
 >();
 export const assignment = new Map<string, string>();
 type ResponseData = {
+  flow: Flow;
+  conflicts: number;
   decisions?: boolean;
   serverTime: number;
   lastChange?: { at: number; device: string };
@@ -71,7 +74,9 @@ export function exchange(load: Load) {
       const batch = (await historyFor(id))
         .filter((x) => x.status === "pending" || x.status === "error")
         .slice(0, 100);
-      const reportIndex = batch.findIndex((o) => o.intent === "report");
+      const reportIndex = batch.findIndex(
+        (o) => o.intent === "report" || !!o.flow,
+      );
       if (reportIndex >= 0) batch.splice(reportIndex + 1);
       const ops = await Promise.all(
         batch.map(async (o) => {
@@ -88,6 +93,7 @@ export function exchange(load: Load) {
             parent: o.parent,
             sourceVersion: o.sourceVersion,
             intent: o.intent,
+            flow: o.flow,
             decision: o.decision,
             count: o.count,
             report: report
@@ -101,6 +107,7 @@ export function exchange(load: Load) {
       );
       const body = JSON.stringify({
           alias: alias(device),
+          knownFlow: local?.serverFlow ? local.remote : undefined,
           loadId: load.id,
           device,
           actor,
@@ -126,6 +133,11 @@ export function exchange(load: Load) {
       stats.ultimaRespuesta = new Blob([raw]).size;
       stats.bytesRecibidos += stats.ultimaRespuesta;
       const data: ResponseData = JSON.parse(raw);
+      if (!data.flow) {
+        if (!local?.serverFlow || data.revision !== local.remote)
+          throw Error("Falta el estado de la carga");
+        data.flow = local.serverFlow;
+      }
       recordNetwork(true);
       const half = (performance.now() - begin) / 2;
       if (
@@ -186,9 +198,18 @@ export function exchange(load: Load) {
             !Number.isSafeInteger(r.revision) ||
             r.revision > data.revision ||
             typeof r.accepted !== "boolean" ||
-            (r.accepted && o.report?.photo && !r.photoStored)
+            (r.accepted &&
+              (o.report?.photo ||
+                o.flow?.photo ||
+                o.flow?.entry?.photos.length) &&
+              !r.photoStored)
           )
             throw Error("Acuse incompleto");
+          if (r.accepted && o.flow?.resolve)
+            await operations.update(o.flow.resolve, {
+              status: "resolved",
+              resolvedBy: o.operationId,
+            });
           if (o.decision) {
             if (r.accepted) {
               if (JSON.stringify(r.resolved) !== JSON.stringify(o.decision.ids))
@@ -204,18 +225,52 @@ export function exchange(load: Load) {
             );
           }
           await operations.update(o.operationId, {
-            status: r.accepted ? "acked" : o.decision ? "rejected" : "conflict",
+            status: r.accepted
+              ? "acked"
+              : o.decision ||
+                  o.flow?.resolve ||
+                  o.flow?.type === "dispatch" ||
+                  o.flow?.type === "close"
+                ? "rejected"
+                : "conflict",
             ack: r.revision,
             error: r.error,
           });
         }
-        const pending = (await historyFor(id)).filter(
+        let flow = data.flow;
+        const history = await historyFor(id);
+        for (const o of history) {
+          if (
+            o.status !== "pending" ||
+            !o.flow ||
+            o.flow.type === "dispatch" ||
+            o.flow.type === "close"
+          )
+            continue;
+          try {
+            flow = applyFlow(
+              flow,
+              load,
+              data.groups,
+              o.flow,
+              o.operationId,
+              o.device,
+              o.at,
+            );
+          } catch {
+            /* La cola conserva la propuesta hasta la respuesta del servidor. */
+          }
+        }
+        const pending = history.filter(
           (o) =>
-            !o.decision && ["pending", "conflict", "error"].includes(o.status),
+            !o.flow &&
+            !o.decision &&
+            ["pending", "conflict", "error"].includes(o.status),
         );
         const merged = structuredClone(data.groups);
         const heads = { ...data.heads };
         for (const o of pending) {
+          if (flow.phase !== "dispatch") break;
           const g = merged.find((g) => g.key === o.key)!;
           g.count = o.count;
           if (o.reportRef)
@@ -228,6 +283,8 @@ export function exchange(load: Load) {
         if (undoProduct && heads[undoProduct] !== state.heads?.[undoProduct])
           state.undo = undefined;
         if (
+          !state.flow ||
+          state.conflicts !== data.conflicts ||
           state.remote !== data.revision ||
           ops.length ||
           !state.confirmed ||
@@ -235,6 +292,9 @@ export function exchange(load: Load) {
         )
           await loads.put({
             ...state,
+            flow,
+            serverFlow: data.flow,
+            conflicts: data.conflicts,
             groups: merged,
             confirmedHeads: data.heads,
             decisions: data.decisions,
@@ -337,4 +397,80 @@ export async function decide(
     : sent?.status === "rejected"
       ? "El servidor cambió o rechazó la decisión. Revisa los valores."
       : "Decisión pendiente de confirmación.";
+}
+
+export async function record(
+  load: Load,
+  change: Omit<Change, "alias">,
+  seen: import("./store").Snapshot,
+) {
+  const id = identity(load),
+    uuid = crypto.randomUUID(),
+    final = change.type === "dispatch" || change.type === "close";
+  await db.transaction("rw", loads, operations, meta, async () => {
+    const s = await loads.get(id);
+    if (!s?.flow || s.sourceChanged || !s.decisions)
+      throw Error("Revisa el origen y la versión del servidor");
+    const device = (await meta.get("device"))!.value;
+    const flow = { ...change, alias: alias(device) };
+    const line = flow.entry?.line;
+    const parent = line ? (s.flow.heads[line] ?? "root") : String(s.remote);
+    if (line && parent !== (seen.flow?.heads[line] ?? "root"))
+      throw Error("La línea cambió. Vuelve a abrirla para revisar el saldo.");
+    const history = await historyFor(id);
+    if (
+      history.some(
+        (o) =>
+          o.status === "pending" &&
+          ["dispatch", "close"].includes(o.flow?.type ?? ""),
+      )
+    )
+      throw Error("Esperando confirmación del servidor");
+    if (
+      final &&
+      (s.seq !== seen.seq ||
+        s.remote !== seen.remote ||
+        s.conflicts ||
+        history.some((o) =>
+          ["pending", "conflict", "error"].includes(o.status),
+        ))
+    )
+      throw Error("Sincroniza y revisa el resumen actualizado");
+    if (
+      flow.resolve &&
+      (!history.some(
+        (o) => o.operationId === flow.resolve && o.status === "conflict",
+      ) ||
+        history.some(
+          (o) => o.flow?.resolve === flow.resolve && o.status === "pending",
+        ))
+    )
+      throw Error("Revisión en curso o ya aplicada");
+    const at = Date.now();
+    const next = applyFlow(s.flow, load, s.groups, flow, uuid, device, at);
+    if (!final) s.flow = next;
+    s.seq++;
+    s.updated = at;
+    await loads.put(s);
+    await operations.add({
+      operationId: uuid,
+      id,
+      seq: s.seq,
+      device,
+      actor: "Demo " + device.slice(0, 6),
+      loadId: load.id,
+      parent,
+      sourceVersion: load.revision,
+      baseRevision: load.revision,
+      revision: s.remote!,
+      key: line ?? "load",
+      kind: "flow",
+      intent: "flow",
+      count: null,
+      status: "pending",
+      flow,
+      at,
+    });
+  });
+  if (navigator.onLine) void exchange(load).catch(() => {});
 }
