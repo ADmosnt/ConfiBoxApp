@@ -399,6 +399,14 @@ const handler: RequestListener = async (req, res) => {
     return;
   }
   try {
+    if (req.method === "GET" && req.url === "/healthz") {
+      const ready =
+        existsSync("dist/index.html") &&
+        sql.prepare("SELECT 1 FROM state LIMIT 1").get();
+      res.writeHead(ready ? 200 : 503, { "Cache-Control": "no-store" });
+      res.end(ready ? "ok" : "unavailable");
+      return;
+    }
     if (
       lan &&
       process.env.LAN_DRILL === "pause" &&
@@ -471,6 +479,12 @@ const server = lan
   : createServer(handler);
 server.listen(
   lan ? 4180 : Number(process.env.PORT || 4180),
-  lan?.ip ?? "127.0.0.1",
+  lan?.ip ?? process.env.CONFIAPP_HOST ?? "127.0.0.1",
   () => console.log("confiApp compartida", server.address()),
 );
+
+function shutdown() {
+  server.close(() => sql.close());
+}
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);

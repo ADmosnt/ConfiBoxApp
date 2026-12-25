@@ -1,0 +1,16 @@
+services:
+  confiapp:
+    build: .
+    ports:
+      - "127.0.0.1:${CONFIAPP_PORT:-4181}:4180"
+    volumes:
+      - datos:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  datos:

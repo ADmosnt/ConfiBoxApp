@@ -54,17 +54,49 @@ En **Inicio**, toca el título **confiApp** para [ver la versión y buscar actua
 
 ## Probar el proyecto
 
-Con Git, Node.js 22.23.1 y npm instalados, ejecuta en una terminal:
+Si todavía no tienes el proyecto, descarga el código y entra en la carpeta.
 
 ```sh
 git clone https://github.com/ADmosnt/ConfiBoxApp.git
 cd ConfiBoxApp
+```
+
+### Con Docker Compose
+
+Necesitas Docker con contenedores Linux y el complemento Compose. Desde la raíz del proyecto, ejecuta
+
+```sh
+docker compose up -d --build --wait
+```
+
+Abre [confiApp en el puerto 4181](http://127.0.0.1:4181/). La imagen compila la interfaz e incluye el servidor compartido y SQLite. Puedes probar Despacho y Cierre con dos perfiles del navegador sin instalar Node.js en el equipo.
+
+Si Docker está instalado en **Debian dentro de WSL**, desde PowerShell en la carpeta del proyecto utiliza `wsl -d Debian -- docker compose up -d --build --wait`. Puedes añadir ese mismo prefijo a los demás comandos de Docker.
+
+| Acción | Comando |
+| --- | --- |
+| Ver el estado del servicio | `docker compose ps` |
+| Consultar los registros | `docker compose logs --tail 50 confiapp` |
+| Detener y conservar los datos | `docker compose down` |
+| Volver a iniciar o aplicar cambios de código | `docker compose up -d --build --wait` |
+
+El volumen `datos` conserva la base SQLite en `/data/confiapp.sqlite` al recrear el contenedor. **Evita `docker compose down -v` si quieres conservar los datos.** La instalación comienza con datos ficticios independientes de las bases del equipo. Mantén el mismo nombre de proyecto de Compose para reutilizar el volumen.
+
+El puerto solo está publicado en esta computadora. Si está ocupado, configura `CONFIAPP_PORT=4182` en un archivo `.env` en la raíz antes de arrancar. Cambiar el puerto cambia el almacenamiento del navegador. Sincroniza primero cualquier operación pendiente. Para teléfonos, utiliza la modalidad HTTPS de red privada descrita más abajo.
+
+### Con Node.js
+
+Con Node.js 22.23.1 y npm instalados, ejecuta
+
+```sh
 npm ci
 npm run build
 npm run shared
 ```
 
 Abre [confiApp en esta computadora](http://127.0.0.1:4180/). Para simular dos dispositivos, utiliza dos perfiles distintos del navegador. La base de desarrollo se conserva al reiniciar el servidor.
+
+### Cargas de prueba
 
 | Carga de ejemplo | Qué probar en una base nueva |
 | --- | --- |
@@ -75,7 +107,9 @@ Abre [confiApp en esta computadora](http://127.0.0.1:4180/). Para simular dos di
 | C-280 | Cierre de una carga grande |
 | C-299 | Historial de una carga completada |
 
-Para probar en teléfonos con **Windows como servidor**, detén el servidor anterior y ejecuta `npm run shared:lan`. Requiere Git para Windows con OpenSSL y una red privada. Utiliza la dirección HTTPS indicada en la consola y un certificado de desarrollo de confianza autorizado para tus dispositivos. El modo LAN emplea una base independiente. Reserva este servidor para una red de pruebas.
+### Teléfonos en la red privada
+
+Para probar en teléfonos con **Windows como servidor**, instala las dependencias con `npm ci`, compila con `npm run build` y ejecuta `npm run shared:lan` con el puerto 4180 libre. Requiere Git para Windows con OpenSSL y una red privada. Utiliza la dirección HTTPS indicada en la consola y un certificado de desarrollo de confianza autorizado para tus dispositivos. El modo LAN emplea una base independiente. Reserva este servidor para una red de pruebas.
 
 El modo `npm run dev` abre el simulador local de despacho. Para probar la colaboración y el cierre utiliza el servidor compartido.
 
