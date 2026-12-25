@@ -1,11 +1,12 @@
 import { ClosingList } from "./closing";
-import { networkLabel } from "./metrics";
+import { networkLabel, version } from "./metrics";
 import { shared } from "./store";
 import { liveQuery } from "dexie";
 import { CacheNotice, ReportStatus } from "./offline";
 import { memo, useState, useEffect, useRef } from "react";
 import {
   ArrowLeft,
+  RefreshCw,
   Warehouse,
   LayoutGrid,
   Truck,
@@ -54,6 +55,7 @@ export function Shell({
   go: (r: string) => void;
   children: React.ReactNode;
 }) {
+  const updates = useRef<HTMLDialogElement>(null);
   const [online, status] = useState(navigator.onLine);
   useEffect(() => {
     const update = () => status(navigator.onLine);
@@ -94,7 +96,20 @@ export function Shell({
             <Warehouse size={26} />
           )}
           <div>
-            <h1>{load?.id ?? "confiApp"}</h1>
+            <h1>
+              {!route ? (
+                <button
+                  className="appTitle"
+                  aria-haspopup="dialog"
+                  aria-label="confiApp · Actualizaciones"
+                  onClick={() => updates.current?.showModal()}
+                >
+                  confiApp
+                </button>
+              ) : (
+                (load?.id ?? "confiApp")
+              )}
+            </h1>
             <small>
               {load
                 ? load.route + " · " + load.vehicle
@@ -107,6 +122,28 @@ export function Shell({
           {networkLabel()}
         </small>
       </header>
+      {!route && (
+        <dialog ref={updates} aria-labelledby="app-update-title">
+          <div className="row">
+            <h2 id="app-update-title">confiApp · v{version}</h2>
+            <button
+              className="icon"
+              aria-label="Cerrar actualizaciones"
+              onClick={() => updates.current?.close()}
+            >
+              <X />
+            </button>
+          </div>
+          {online ? (
+            <a className="updateLink flex" href="/actualizar.html">
+              <RefreshCw />
+              Buscar actualizaciones
+            </a>
+          ) : (
+            <p>Conéctate a la red del almacén para buscar actualizaciones.</p>
+          )}
+        </dialog>
+      )}
       <CacheNotice writing={writing} />
       {load ? (
         children

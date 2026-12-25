@@ -48,7 +48,33 @@ test("Despacho y cierre · excepciones offline, revisión entre dos perfiles y a
       timeout: 16000,
     });
   try {
-    await A.goto(url + "#C-105");
+    await A.goto(url);
+    await expect(
+      A.getByText("Disponible sin red", { exact: true }),
+    ).toHaveCount(3);
+    await expect(
+      A.getByRole("link", { name: "Buscar actualizaciones" }),
+    ).toHaveCount(0);
+    await shot(A, "inicio");
+    const title = button(A, "confiApp · Actualizaciones");
+    await title.click();
+    await expect(
+      A.getByRole("link", { name: "Buscar actualizaciones" }),
+    ).toHaveAttribute("href", "/actualizar.html");
+    await shot(A, "actualizaciones");
+    await button(A, "Cerrar actualizaciones").click();
+    await a.setOffline(true);
+    await title.click();
+    await expect(A.getByRole("dialog")).toContainText("Conéctate");
+    await A.keyboard.press("Escape");
+    await a.setOffline(false);
+    await A.getByRole("navigation").getByText("Despacho").click();
+    await expect(title).toHaveCount(0);
+    await A.getByText("C-104", { exact: true }).click();
+    await expect(A.locator("section").first()).toBeVisible();
+    await shot(A, "conteo");
+    await A.getByRole("navigation").getByText("Despacho").click();
+    await A.getByText("C-105", { exact: true }).click();
     await A.waitForFunction(() => !!navigator.serviceWorker.controller);
     await button(A, "Confirmar despacho").click();
     await expect(button(A, "Enviar despacho")).toBeDisabled();

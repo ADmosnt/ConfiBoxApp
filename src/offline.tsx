@@ -69,12 +69,9 @@ export function CacheNotice({ writing }: { writing: boolean }) {
       msg.startsWith("No ")) ? (
     <div>
       <p>{msg}</p>
-      {!writing && (msg.startsWith("Actualización") || !location.hash) && (
+      {!writing && msg.startsWith("Actualización") && (
         <a className="updateLink" href={"/actualizar.html" + location.hash}>
-          {msg.startsWith("Actualización")
-            ? "Actualizar confiApp"
-            : "Buscar actualizaciones"}{" "}
-          · v{appVersion}
+          Actualizar confiApp · v{appVersion}
         </a>
       )}
     </div>

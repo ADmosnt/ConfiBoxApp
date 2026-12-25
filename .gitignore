@@ -10,3 +10,8 @@ coverage/
 
 *.sqlite*
 
+# Documentación de trabajo local
+/AGENTS.md
+/START_CODEX.md
+/docs/FASE*.md
+/docs/fase*/

@@ -1,77 +1,93 @@
 # confiApp
 
-## Fase 4 · Despacho definitivo, cierre y devoluciones
+**Despacho y cierre de cargas desde el teléfono, incluso cuando se pierde la conexión.**
 
-Consulta la [guía operativa, pruebas y capturas](docs/FASE_4.md). Para probar Cierre usa `npm run build` y después `npm run shared:lan` en la red privada configurada, o `npm run shared` en la PC. Solo datos simulados. Las confirmaciones modifican de forma definitiva la base de desarrollo elegida.
+confiApp ayuda al equipo de almacén a comprobar qué mercancía sale en cada camión y registrar qué regresa. Si un producto aparece en varias facturas, el equipo puede contarlo de una sola vez durante el despacho y consultar de dónde sale el total. Al registrar una devolución, elige la factura exacta para mantener la trazabilidad.
 
-## Fase 3.1 · Pruebas Android por red privada
+> La versión actual funciona con cargas ficticias y un servidor de desarrollo. Los cambios se guardan y se comparten entre dispositivos. Los alias son identificadores de prueba. La aplicación todavía no se conecta a Odoo ni genera movimientos reales de inventario.
 
-Consulta [configuración HTTPS y protocolo P01–P20](docs/FASE_3_1.md). Usa npm run build y npm run shared:lan. Requiere Windows, Git para Windows con OpenSSL y una interfaz física privada. La modalidad LAN usa lan.sqlite y su propio origen. La validación física del nuevo flujo de cierre queda pendiente. No instales certificados sin autorización.
+| Inicio | Despacho | Cierre |
+| :---: | :---: | :---: |
+| <img src="docs/capturas/inicio.png" alt="Resumen de rutas y cargas disponibles sin red" width="260"> | <img src="docs/capturas/conteo.png" alt="Conteo de bultos por producto y acceso a sus facturas" width="260"> | <img src="docs/capturas/facturas.png" alt="Tres bultos devueltos de diez, con desglose por factura" width="260"> |
 
-## Fase 3 · Servidor de desarrollo compartido
+## De la preparación al cierre
 
-En PowerShell, desde esta carpeta con Node 22.23.1 y las dependencias instaladas, ejecuta
+### 1. Elegir la carga
 
-```powershell
+En **Inicio**, elige una carga en preparación o entra en las rutas por cerrar. Las tarjetas muestran el vehículo, la ruta y el avance. Antes de trabajar sin conexión, abre la aplicación con red y comprueba que la carga figure como **Disponible sin red**.
+
+### 2. Contar la mercancía y confirmar el despacho
+
+En **Despacho**, los bultos y las unidades sueltas se cuentan por separado. Busca por nombre o código, cambia entre vista compacta y detallada, ordena los productos u oculta los completos. El progreso general permanece visible al desplazarte.
+
+- Pulsa **+** o **−** para ajustar el conteo. Toca la cantidad para introducir un entero o usa el doble visto para marcar el total esperado.
+- Despliega **Facturas** para consultar las cantidades originales. El contador no permite fracciones ni cantidades superiores a la meta.
+- Si te equivocas, puedes deshacer el último cambio de conteo disponible. Ante un faltante, daño o producto equivocado, registra una novedad con observaciones y una foto opcional.
+
+**Confirmar despacho** muestra los pendientes y las novedades. Cada producto debe estar completo o tener una novedad reportada. Cuando el servidor confirma el despacho, los conteos quedan bloqueados y la carga pasa a **Cierre**. Las novedades se conservan sin descontar mercancía ni crear devoluciones automáticamente.
+
+### 3. Registrar solo lo que regresa
+
+En **Cierre**, se considera entregada la mercancía que no se devuelve. Si todo se entregó, basta con revisar el resumen y confirmar. Si algo regresa, busca el producto o filtra por factura, cliente, pedido o referencia de despacho.
+
+**Ejemplo.** En la carga C-201 hay diez bultos de arroz de seis unidades, cinco en cada factura. Si el cliente de F-301 devuelve tres bultos, pulsa **Devolver**, elige F-301 y registra tres. El contador muestra **3 / 10**, la barra conserva el **70 %** y quedan 42 unidades base sin devolver. F-302 conserva sus cinco bultos.
+
+| Elegir la factura | Registrar la devolución | Revisar el cierre |
+| :---: | :---: | :---: |
+| <img src="docs/capturas/selector.png" alt="Búsqueda de factura por pedido" width="250"> | <img src="docs/capturas/devolucion.png" alt="Cantidad, equivalencia, motivo y foto de una devolución" width="250"> | <img src="docs/capturas/resumen.png" alt="Resumen por motivo antes de confirmar el cierre" width="250"> |
+
+Se admiten varias devoluciones sobre una línea sin superar su cantidad original. Cada registro lleva un motivo de **desecho o merma**, **devolución a proveedor** o **reintegro a inventario bueno**. Se pueden adjuntar fotos al registro o al cierre general. Antes de cerrar es posible editar o anular devoluciones conservando el historial.
+
+Tras la confirmación del servidor, la carga pasa a **Completadas**. Allí se puede consultar el detalle, las evidencias y quién confirmó cada transición.
+
+## Trabajo en equipo y sin conexión
+
+Los cambios se guardan en el navegador mediante IndexedDB y se envían al servidor SQLite al recuperar la conexión. Cada operación tiene un identificador único para que un reintento no duplique el trabajo. Pulsa el indicador de sincronización para revisar los pendientes.
+
+Si dos dispositivos modifican el mismo conteo, el almacenista puede conservar el valor del servidor, hacer un reconteo físico o sumar su aporte cuando se pueda calcular y corresponda a mercancía distinta. Las devoluciones concurrentes sobre una misma línea requieren [revisión explícita](docs/capturas/conflicto.png).
+
+**Antes de confirmar**, comprueba que todos los dispositivos hayan sincronizado. El servidor desconoce los cambios que siguen en un teléfono desconectado. Las operaciones pendientes y los conflictos conocidos bloquean la confirmación definitiva. Una solicitud en cola queda pendiente hasta recibir el acuse del servidor.
+
+### Actualizar la aplicación
+
+En **Inicio**, toca el título **confiApp** para [ver la versión y buscar actualizaciones](docs/capturas/actualizaciones.png). Con conexión al servidor, selecciona **Buscar actualizaciones** y después **Actualizar ahora**. Guarda los formularios abiertos antes de continuar. Usa el mismo navegador, perfil y dirección para conservar el acceso a los datos locales.
+
+## Probar el proyecto
+
+Con Git, Node.js 22.23.1 y npm instalados, ejecuta en una terminal:
+
+```sh
+git clone https://github.com/ADmosnt/ConfiBoxApp.git
+cd ConfiBoxApp
+npm ci
 npm run build
 npm run shared
 ```
 
-Abre http://127.0.0.1:4180 en dos perfiles de navegador independientes. Espera la descarga automática y abre C-104. Pulsa la nube para consultar la sincronización y declarar una asignación voluntaria. Solo se utilizan datos ficticios. SQLite se guarda en development.sqlite. La identidad Demo no autentica a personas.
+Abre [confiApp en esta computadora](http://127.0.0.1:4180/). Para simular dos dispositivos, utiliza dos perfiles distintos del navegador. La base de desarrollo se conserva al reiniciar el servidor.
 
-Consulta [arquitectura, contrato, pruebas y procedimiento Android](docs/FASE_3.md). El origen nuevo mantiene separado el trabajo previo del simulador. No se importan automáticamente conteos antiguos.
+| Carga de ejemplo | Qué probar en una base nueva |
+| --- | --- |
+| C-104 y C-105 | Conteos, facturas compartidas, novedades y confirmación de despacho |
+| C-180 | Búsqueda y filtros con 80 productos y 18 facturas |
+| C-201 | Cierre sin devoluciones o registro desde cero |
+| C-202 | Devoluciones parciales y completas con distintos motivos |
+| C-280 | Cierre de una carga grande |
+| C-299 | Historial de una carga completada |
 
-## Laboratorio aislado de las fases anteriores
+Para probar en teléfonos con **Windows como servidor**, detén el servidor anterior y ejecuta `npm run shared:lan`. Requiere Git para Windows con OpenSSL y una red privada. Utiliza la dirección HTTPS indicada en la consola y un certificado de desarrollo de confianza autorizado para tus dispositivos. El modo LAN emplea una base independiente. Reserva este servidor para una red de pruebas.
 
-Prototipo web de despacho local en español. Fase 2 offline-first con simulador local. Solo datos ficticios. Odoo sigue siendo la fuente oficial. No hay cliente remoto, inicio de sesión ni confirmaciones de negocio.
+El modo `npm run dev` abre el simulador local de despacho. Para probar la colaboración y el cierre utiliza el servidor compartido.
 
-## Ejecución en PowerShell
+## Desarrollo y pruebas
 
-Con Node 22.23.1 y npm 11.12.1, desde la carpeta del proyecto ejecuta
+La interfaz utiliza React, TypeScript, Vite, Inter y Lucide. El Service Worker permite abrir la aplicación sin red. Dexie gestiona IndexedDB y el servidor Node.js valida las operaciones en SQLite.
 
-```powershell
-npm ci
-npm run build
-npm run preview -- --host 127.0.0.1 --port 5173 --strictPort
-```
-
-Abre http://127.0.0.1:5173 en el mismo perfil de navegador. La base local depende del origen, incluido el puerto. En C-104 abre el desglose del arroz, cuenta cinco y recarga tras ver «Guardado local». Para probar un reporte usa solo una imagen ficticia. El bloqueo persiste. Usa un perfil temporal para repetir desde cero sin borrar datos.
-
-Espera el aviso de disponibilidad sin red. Abre C-180 con conexión y despliega el estado de la nube para verificar la fecha de descarga. Usa la opción de instalación del navegador compatible. La misma dirección, puerto y perfil conservan los datos. No alternes localhost y 127.0.0.1 si quieres ver la misma base.
-
-Para sincronizar manualmente, despliega la nube, elige el escenario y pulsa «Sincronizar con simulador». Los conflictos quedan bloqueados para revisión. Usa un perfil de ensayo para provocarlos. Consulta [arquitectura, migración e informe](docs/FASE_2.md). Esta fase adelanta el trabajo sin conexión del roadmap inicial. Cierre sigue pendiente.
-
-El comando `npm run dev` se reserva para desarrollo en otro puerto sin Service Worker. Para probar la PWA usa la compilación y vista previa anteriores.
-
-## Verificación
-
-```powershell
+```sh
 npm run lint
 npm run typecheck
 npm test
-npm run build
-$env:BROWSER_CHANNEL="msedge"
 npm run e2e
 ```
 
-Con Edge instalado no hace falta descargar otro navegador. Para Chromium omite la variable en una consola nueva y ejecuta `npx playwright install chromium` antes de las pruebas. Playwright usa el puerto local 4173.
-
-Consulta [decisiones, pruebas y límites](docs/FASES_0_1.md) y [roadmap](docs/ROADMAP.md). El análisis REA es evidencia histórica. No incluyas datos personales, credenciales ni capturas reales. La integración requiere autorización empresarial y validación en staging.
-
-## Fase 1.1 · Interfaz móvil
-
-Inicio y Despacho abren las cargas por tarjeta. El fragmento de URL conserva la carga al recargar. Usa el mismo origen y perfil que antes para conservar acceso a los datos. «Con red» indica el estado del navegador, sin consultar servidores. Cierre es una vista pendiente con cero rutas de ejemplo.
-
-Para registrar cero abre Reportar novedad y pulsa Registrar cero. Vuelve a abrir el panel para enviar el reporte al almacenamiento local. El filtro Novedades incluye presentaciones bloqueadas del mismo producto. El progreso indica grupos exactos. El selector de archivos ofrece las opciones de cámara y galería que permita el sistema.
-
-Inter y Lucide se empaquetan localmente. Se conservan dominio, esquema IndexedDB y adaptador. Seis pruebas Vitest y seis de Playwright pasaron en Edge de escritorio, incluidas ventanas de 360, 390, 412 y 768 px. Para guardar las ocho vistas por tamaño define $env:CAPTURES como ruta de salida antes de npm run e2e.
-
-## Fase 1.2 · Productividad
-
-Abre C-180 para probar 80 productos, 120 grupos y 18 facturas. Los conteos y reportes iniciales son una instantánea ficticia sin operaciones de usuario. Solo se inicializa al abrir por primera vez.
-
-La vista compacta es la predeterminada. Detalle cambia la vista y localStorage guarda solo la preferencia por operario demo. La posición, pestaña y filtros se recuerdan durante la navegación en esta página. El orden original, por nombre o por código es independiente del conteo. Al ocultar completos o filtrar por estado pueden desaparecer filas que dejen de coincidir.
-
-Toca el contador para introducir un entero entre cero y la meta. El doble visto completa y el triángulo abre novedades. Deshacer pide confirmación y revierte solo la última edición de la carga, incluso de cero a sin contar. Usa la secuencia vigente y añade una operación compensatoria en la misma transacción IndexedDB. No borra historial ni revierte reportes. Un reporte invalida el deshacer. La flecha está en la barra de herramientas superior.
-
-En Edge, la altura media interior de 80 tarjetas de bultos fue de 187 frente a 447 px a 360 px y 185 frente a 442 px a 390 px. Una ráfaga de diez incrementos tardó 152 ms hasta observar el total en la última ejecución local. El tiempo incluye Playwright y depende del equipo. No es una medición en Android físico. Pasaron 8 pruebas Vitest y 9 Playwright, lint, typecheck y build. Para reproducir las cuatro capturas define $env:COMPARE como carpeta de salida antes de npm run e2e.
+La suite de Playwright compila la aplicación y requiere Chromium (`npx playwright install chromium`) o Microsoft Edge instalado (`$env:BROWSER_CHANNEL="msedge"` en PowerShell). Incluye pruebas de recarga sin red, actualización, colaboración entre perfiles, conflictos, despacho y cierre.

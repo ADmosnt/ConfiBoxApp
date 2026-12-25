@@ -1,4 +1,4 @@
-export const version = "4.0.1";
+export const version = "4.0.2";
 const started = performance.now();
 export const stats = {
   solicitudes: 0,
